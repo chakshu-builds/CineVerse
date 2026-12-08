@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { BookingError, confirmBooking } from "@/lib/server/bookingService";
 import { prisma } from "@/lib/server/prisma";
 import { checkRateLimit } from "@/lib/server/rateLimit";
+import { resolveUserSession } from "@/lib/server/auth";
 import { resolveGuestSession, verifySameOrigin } from "@/lib/server/session";
 
 const ConfirmBookingSchema = z
@@ -29,13 +30,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 });
   }
 
-  const resolved = await resolveGuestSession(req);
-  if (!resolved) {
+  const [resolvedGuest, resolvedUser] = await Promise.all([
+    resolveGuestSession(req),
+    resolveUserSession(req),
+  ]);
+  if (!resolvedGuest && !resolvedUser) {
     return NextResponse.json({ bookings: [] });
   }
 
+  const orConditions = [];
+  if (resolvedGuest) {
+    orConditions.push({ guestSessionId: resolvedGuest.session.id });
+  }
+  if (resolvedUser) {
+    orConditions.push({ userId: resolvedUser.user.id });
+  }
+
   const bookings = await prisma.booking.findMany({
-    where: { guestSessionId: resolved.session.id },
+    where: { OR: orConditions },
     include: {
       screening: { include: { movie: true, auditorium: true } },
       items: true,
@@ -76,7 +88,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const resolved = await resolveGuestSession(req);
+    const [resolved, resolvedUser] = await Promise.all([
+      resolveGuestSession(req),
+      resolveUserSession(req),
+    ]);
     if (!resolved) {
       return NextResponse.json(
         { error: "No active seat hold session found. Please select seats again." },
@@ -97,6 +112,7 @@ export async function POST(req: NextRequest) {
       screeningId: parsed.data.screeningId,
       seatIds: parsed.data.seatIds,
       guestSessionId: resolved.session.id,
+      userId: resolvedUser?.user.id ?? null,
       customerName: parsed.data.customerName,
       customerEmail: parsed.data.customerEmail,
       customerPhone: parsed.data.customerPhone || null,

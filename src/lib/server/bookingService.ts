@@ -355,6 +355,7 @@ export async function confirmBooking(
     screeningId: string;
     seatIds: string[];
     guestSessionId: string;
+    userId?: string | null;
     customerName: string;
     customerEmail: string;
     customerPhone?: string | null;
@@ -467,6 +468,7 @@ export async function confirmBooking(
         idempotencyKey: params.idempotencyKey,
         screeningId: params.screeningId,
         guestSessionId: params.guestSessionId,
+        userId: params.userId ?? null,
         customerName: params.customerName.trim(),
         customerEmail: params.customerEmail.trim().toLowerCase(),
         customerPhone: params.customerPhone?.trim() || null,

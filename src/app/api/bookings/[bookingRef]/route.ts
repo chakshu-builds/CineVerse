@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import QRCode from "qrcode";
 import { prisma } from "@/lib/server/prisma";
 import { checkRateLimit } from "@/lib/server/rateLimit";
+import { resolveUserSession } from "@/lib/server/auth";
 import { hashToken, resolveGuestSession } from "@/lib/server/session";
 
 export async function GET(
@@ -14,12 +15,15 @@ export async function GET(
   }
 
   const { bookingRef } = await context.params;
-  const resolved = await resolveGuestSession(req);
+  const [resolved, resolvedUser] = await Promise.all([
+    resolveGuestSession(req),
+    resolveUserSession(req),
+  ]);
   const accessToken =
     req.headers.get("x-booking-access-token") ??
     req.nextUrl.searchParams.get("accessToken");
 
-  if (!resolved && !accessToken) {
+  if (!resolved && !resolvedUser && !accessToken) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
@@ -37,11 +41,12 @@ export async function GET(
   }
 
   const ownsBySession = Boolean(resolved && booking.guestSessionId === resolved.session.id);
+  const ownsByUser = Boolean(resolvedUser && booking.userId === resolvedUser.user.id);
   const ownsByAccessToken = Boolean(
     accessToken && hashToken(accessToken) === booking.accessTokenHash
   );
 
-  if (!ownsBySession && !ownsByAccessToken) {
+  if (!ownsBySession && !ownsByUser && !ownsByAccessToken) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 
