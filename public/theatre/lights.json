@@ -1,0 +1,845 @@
+{
+  "note": "Reference only: Blender area-light wattage is not Three.js intensity.",
+  "lights": [
+    {
+      "name": "Wall wash",
+      "type": "AREA",
+      "position": [
+        -12.1999998,
+        6.3000002,
+        -3.0000002
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        0.5595583,
+        -0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce",
+      "type": "AREA",
+      "position": [
+        -12.1000004,
+        5.0,
+        -3.0000002
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        -0.6667858,
+        -0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.001",
+      "type": "AREA",
+      "position": [
+        -12.1999998,
+        6.2999997,
+        -8.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        0.5595583,
+        -0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.001",
+      "type": "AREA",
+      "position": [
+        -12.1000004,
+        4.9999995,
+        -8.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        -0.6667858,
+        -0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.002",
+      "type": "AREA",
+      "position": [
+        -12.1999998,
+        6.2999997,
+        -13.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        0.5595583,
+        -0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.002",
+      "type": "AREA",
+      "position": [
+        -12.1000004,
+        4.9999995,
+        -13.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        -0.6667858,
+        -0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.003",
+      "type": "AREA",
+      "position": [
+        -12.1999998,
+        6.2999992,
+        -18.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        0.5595583,
+        -0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.003",
+      "type": "AREA",
+      "position": [
+        -12.1000004,
+        4.999999,
+        -18.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        -0.6667858,
+        -0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.004",
+      "type": "AREA",
+      "position": [
+        -12.1999998,
+        6.2999992,
+        -23.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        0.5595583,
+        -0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.004",
+      "type": "AREA",
+      "position": [
+        -12.1000004,
+        4.999999,
+        -23.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        -0.6667858,
+        -0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.005",
+      "type": "AREA",
+      "position": [
+        -12.1999998,
+        6.2999992,
+        -27.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        0.5595583,
+        -0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.005",
+      "type": "AREA",
+      "position": [
+        -12.1000004,
+        4.999999,
+        -27.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        -0.6667858,
+        -0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.006",
+      "type": "AREA",
+      "position": [
+        12.1999998,
+        6.3000002,
+        -3.0000002
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        -0.5595583,
+        0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.006",
+      "type": "AREA",
+      "position": [
+        12.1000004,
+        5.0,
+        -3.0000002
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        0.6667858,
+        0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.007",
+      "type": "AREA",
+      "position": [
+        12.1999998,
+        6.2999997,
+        -8.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        -0.5595583,
+        0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.007",
+      "type": "AREA",
+      "position": [
+        12.1000004,
+        4.9999995,
+        -8.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        0.6667858,
+        0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.008",
+      "type": "AREA",
+      "position": [
+        12.1999998,
+        6.2999997,
+        -13.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        -0.5595583,
+        0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.008",
+      "type": "AREA",
+      "position": [
+        12.1000004,
+        4.9999995,
+        -13.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        0.6667858,
+        0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.009",
+      "type": "AREA",
+      "position": [
+        12.1999998,
+        6.2999992,
+        -18.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        -0.5595583,
+        0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.009",
+      "type": "AREA",
+      "position": [
+        12.1000004,
+        4.999999,
+        -18.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        0.6667858,
+        0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.010",
+      "type": "AREA",
+      "position": [
+        12.1999998,
+        6.2999992,
+        -23.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        -0.5595583,
+        0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.010",
+      "type": "AREA",
+      "position": [
+        12.1000004,
+        4.999999,
+        -23.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        0.6667858,
+        0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall wash.011",
+      "type": "AREA",
+      "position": [
+        12.1999998,
+        6.2999992,
+        -27.0
+      ],
+      "quaternion_xyzw": [
+        0.432313,
+        -0.5595583,
+        0.4323131,
+        0.5595583
+      ],
+      "color_linear": [
+        1.0,
+        0.68,
+        0.42
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 1.2000000476837158,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Wall bounce.011",
+      "type": "AREA",
+      "position": [
+        12.1000004,
+        4.999999,
+        -27.0
+      ],
+      "quaternion_xyzw": [
+        -0.2353651,
+        0.6667858,
+        0.2353652,
+        0.6667858
+      ],
+      "color_linear": [
+        1.0,
+        0.78,
+        0.59
+      ],
+      "blender_energy_watts": 100.0,
+      "size": 2.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Curtain uplight",
+      "type": "AREA",
+      "position": [
+        -9.8000002,
+        0.8,
+        -1.0
+      ],
+      "quaternion_xyzw": [
+        -0.0,
+        -0.7704259,
+        0.6375295,
+        1e-07
+      ],
+      "color_linear": [
+        1.0,
+        0.22,
+        0.13
+      ],
+      "blender_energy_watts": 70.0,
+      "size": 0.6000000238418579,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Curtain uplight.001",
+      "type": "AREA",
+      "position": [
+        -10.8000002,
+        0.8,
+        -1.0
+      ],
+      "quaternion_xyzw": [
+        -0.0,
+        -0.7704259,
+        0.6375295,
+        1e-07
+      ],
+      "color_linear": [
+        1.0,
+        0.22,
+        0.13
+      ],
+      "blender_energy_watts": 70.0,
+      "size": 0.6000000238418579,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Curtain uplight.002",
+      "type": "AREA",
+      "position": [
+        -11.8000002,
+        0.8,
+        -1.0
+      ],
+      "quaternion_xyzw": [
+        -0.0,
+        -0.7704259,
+        0.6375295,
+        1e-07
+      ],
+      "color_linear": [
+        1.0,
+        0.22,
+        0.13
+      ],
+      "blender_energy_watts": 70.0,
+      "size": 0.6000000238418579,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Curtain uplight.003",
+      "type": "AREA",
+      "position": [
+        9.8000002,
+        0.8,
+        -1.0
+      ],
+      "quaternion_xyzw": [
+        -0.0,
+        -0.7704259,
+        0.6375295,
+        1e-07
+      ],
+      "color_linear": [
+        1.0,
+        0.22,
+        0.13
+      ],
+      "blender_energy_watts": 70.0,
+      "size": 0.6000000238418579,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Curtain uplight.004",
+      "type": "AREA",
+      "position": [
+        10.8000002,
+        0.8,
+        -1.0
+      ],
+      "quaternion_xyzw": [
+        -0.0,
+        -0.7704259,
+        0.6375295,
+        1e-07
+      ],
+      "color_linear": [
+        1.0,
+        0.22,
+        0.13
+      ],
+      "blender_energy_watts": 70.0,
+      "size": 0.6000000238418579,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Curtain uplight.005",
+      "type": "AREA",
+      "position": [
+        11.8000002,
+        0.8,
+        -1.0
+      ],
+      "quaternion_xyzw": [
+        -0.0,
+        -0.7704259,
+        0.6375295,
+        1e-07
+      ],
+      "color_linear": [
+        1.0,
+        0.22,
+        0.13
+      ],
+      "blender_energy_watts": 70.0,
+      "size": 0.6000000238418579,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "House softbox",
+      "type": "AREA",
+      "position": [
+        0.0,
+        10.8000002,
+        -6.5000005
+      ],
+      "quaternion_xyzw": [
+        -0.6427876,
+        0.0,
+        0.0,
+        0.7660444
+      ],
+      "color_linear": [
+        1.0,
+        0.87,
+        0.73
+      ],
+      "blender_energy_watts": 950.0,
+      "size": 8.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "House softbox.001",
+      "type": "AREA",
+      "position": [
+        0.0,
+        10.7999992,
+        -12.0
+      ],
+      "quaternion_xyzw": [
+        -0.7071068,
+        0.0,
+        0.0,
+        0.7071068
+      ],
+      "color_linear": [
+        1.0,
+        0.87,
+        0.73
+      ],
+      "blender_energy_watts": 950.0,
+      "size": 8.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "House softbox.002",
+      "type": "AREA",
+      "position": [
+        0.0,
+        10.7999992,
+        -19.0
+      ],
+      "quaternion_xyzw": [
+        -0.7071068,
+        0.0,
+        0.0,
+        0.7071068
+      ],
+      "color_linear": [
+        1.0,
+        0.87,
+        0.73
+      ],
+      "blender_energy_watts": 950.0,
+      "size": 8.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "House softbox.003",
+      "type": "AREA",
+      "position": [
+        0.0,
+        10.7999992,
+        -26.0
+      ],
+      "quaternion_xyzw": [
+        -0.7071068,
+        0.0,
+        0.0,
+        0.7071068
+      ],
+      "color_linear": [
+        1.0,
+        0.87,
+        0.73
+      ],
+      "blender_energy_watts": 950.0,
+      "size": 8.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    },
+    {
+      "name": "Screen spill",
+      "type": "AREA",
+      "position": [
+        0.0,
+        5.5,
+        -1.0000002
+      ],
+      "quaternion_xyzw": [
+        -0.1115059,
+        0.0,
+        0.0,
+        0.9937638
+      ],
+      "color_linear": [
+        0.65,
+        0.79,
+        1.0
+      ],
+      "blender_energy_watts": 1100.0,
+      "size": 8.0,
+      "size_y": 0.25,
+      "shape": "DISK"
+    }
+  ]
+}

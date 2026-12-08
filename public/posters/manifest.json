@@ -1,0 +1,362 @@
+[
+  {
+    "id": 1,
+    "src": "/posters/poster-01.webp",
+    "title": "12th Fail",
+    "size": [
+      282,
+      353
+    ],
+    "bytes": 27544
+  },
+  {
+    "id": 2,
+    "src": "/posters/poster-02.webp",
+    "title": "3 Idiots",
+    "size": [
+      262,
+      379
+    ],
+    "bytes": 33476
+  },
+  {
+    "id": 3,
+    "src": "/posters/poster-03.webp",
+    "title": "Andhadhun",
+    "size": [
+      263,
+      380
+    ],
+    "bytes": 27874
+  },
+  {
+    "id": 4,
+    "src": "/posters/poster-04.webp",
+    "title": "Animal (2023 Indian film)",
+    "size": [
+      272,
+      368
+    ],
+    "bytes": 29930
+  },
+  {
+    "id": 5,
+    "src": "/posters/poster-05.webp",
+    "title": "Arrival (film)",
+    "size": [
+      220,
+      343
+    ],
+    "bytes": 16958
+  },
+  {
+    "id": 6,
+    "src": "/posters/poster-06.webp",
+    "title": "Avatar: The Way of Water",
+    "size": [
+      250,
+      390
+    ],
+    "bytes": 28620
+  },
+  {
+    "id": 7,
+    "src": "/posters/poster-07.webp",
+    "title": "Avatar (2009 film)",
+    "size": [
+      250,
+      370
+    ],
+    "bytes": 16352
+  },
+  {
+    "id": 8,
+    "src": "/posters/poster-08.webp",
+    "title": "Baahubali 2: The Conclusion",
+    "size": [
+      258,
+      386
+    ],
+    "bytes": 28126
+  },
+  {
+    "id": 9,
+    "src": "/posters/poster-09.webp",
+    "title": "Bajirao Mastani",
+    "size": [
+      248,
+      359
+    ],
+    "bytes": 24646
+  },
+  {
+    "id": 10,
+    "src": "/posters/poster-10.webp",
+    "title": "Blade Runner 2049",
+    "size": [
+      220,
+      326
+    ],
+    "bytes": 26514
+  },
+  {
+    "id": 11,
+    "src": "/posters/poster-11.webp",
+    "title": "Dangal (2016 film)",
+    "size": [
+      262,
+      379
+    ],
+    "bytes": 34822
+  },
+  {
+    "id": 12,
+    "src": "/posters/poster-12.webp",
+    "title": "Dune: Part Two",
+    "size": [
+      259,
+      384
+    ],
+    "bytes": 17034
+  },
+  {
+    "id": 13,
+    "src": "/posters/poster-13.webp",
+    "title": "Dune (2021 film)",
+    "size": [
+      259,
+      384
+    ],
+    "bytes": 18722
+  },
+  {
+    "id": 14,
+    "src": "/posters/poster-14.webp",
+    "title": "Dunkirk (2017 film)",
+    "size": [
+      220,
+      326
+    ],
+    "bytes": 22702
+  },
+  {
+    "id": 15,
+    "src": "/posters/poster-15.webp",
+    "title": "Everything Everywhere All at Once",
+    "size": [
+      250,
+      370
+    ],
+    "bytes": 29188
+  },
+  {
+    "id": 16,
+    "src": "/posters/poster-16.webp",
+    "title": "Gladiator (2000 film)",
+    "size": [
+      259,
+      385
+    ],
+    "bytes": 22394
+  },
+  {
+    "id": 17,
+    "src": "/posters/poster-17.webp",
+    "title": "Inception",
+    "size": [
+      220,
+      326
+    ],
+    "bytes": 26320
+  },
+  {
+    "id": 18,
+    "src": "/posters/poster-18.webp",
+    "title": "Interstellar (film)",
+    "size": [
+      220,
+      326
+    ],
+    "bytes": 26004
+  },
+  {
+    "id": 19,
+    "src": "/posters/poster-19.webp",
+    "title": "Jawan (film)",
+    "size": [
+      283,
+      354
+    ],
+    "bytes": 28582
+  },
+  {
+    "id": 20,
+    "src": "/posters/poster-20.webp",
+    "title": "John Wick: Chapter 4",
+    "size": [
+      259,
+      383
+    ],
+    "bytes": 12566
+  },
+  {
+    "id": 21,
+    "src": "/posters/poster-21.webp",
+    "title": "Joker (2019 film)",
+    "size": [
+      259,
+      384
+    ],
+    "bytes": 25684
+  },
+  {
+    "id": 22,
+    "src": "/posters/poster-22.webp",
+    "title": "KGF: Chapter 2",
+    "size": [
+      266,
+      375
+    ],
+    "bytes": 30510
+  },
+  {
+    "id": 23,
+    "src": "/posters/poster-23.webp",
+    "title": "Kalki 2898 AD",
+    "size": [
+      255,
+      393
+    ],
+    "bytes": 24456
+  },
+  {
+    "id": 24,
+    "src": "/posters/poster-24.webp",
+    "title": "La La Land",
+    "size": [
+      260,
+      385
+    ],
+    "bytes": 12028
+  },
+  {
+    "id": 25,
+    "src": "/posters/poster-25.webp",
+    "title": "Lagaan",
+    "size": [
+      264,
+      377
+    ],
+    "bytes": 22198
+  },
+  {
+    "id": 26,
+    "src": "/posters/poster-26.webp",
+    "title": "Mad Max: Fury Road",
+    "size": [
+      264,
+      378
+    ],
+    "bytes": 32154
+  },
+  {
+    "id": 27,
+    "src": "/posters/poster-27.webp",
+    "title": "Oppenheimer (film)",
+    "size": [
+      259,
+      384
+    ],
+    "bytes": 32438
+  },
+  {
+    "id": 28,
+    "src": "/posters/poster-28.webp",
+    "title": "Parasite (2019 film)",
+    "size": [
+      265,
+      378
+    ],
+    "bytes": 30092
+  },
+  {
+    "id": 29,
+    "src": "/posters/poster-29.webp",
+    "title": "Pathaan (film)",
+    "size": [
+      220,
+      301
+    ],
+    "bytes": 31460
+  },
+  {
+    "id": 30,
+    "src": "/posters/poster-30.webp",
+    "title": "Spider-Man: Across the Spider-Verse",
+    "size": [
+      259,
+      385
+    ],
+    "bytes": 38288
+  },
+  {
+    "id": 31,
+    "src": "/posters/poster-31.webp",
+    "title": "Tenet",
+    "size": [
+      260,
+      385
+    ],
+    "bytes": 27056
+  },
+  {
+    "id": 32,
+    "src": "/posters/poster-32.webp",
+    "title": "The Batman (film)",
+    "size": [
+      236,
+      350
+    ],
+    "bytes": 19510
+  },
+  {
+    "id": 33,
+    "src": "/posters/poster-33.webp",
+    "title": "The Dark Knight",
+    "size": [
+      259,
+      383
+    ],
+    "bytes": 31098
+  },
+  {
+    "id": 34,
+    "src": "/posters/poster-34.webp",
+    "title": "Top Gun: Maverick",
+    "size": [
+      261,
+      381
+    ],
+    "bytes": 27778
+  },
+  {
+    "id": 35,
+    "src": "/posters/poster-35.webp",
+    "title": "Zindagi Na Milegi Dobara",
+    "size": [
+      263,
+      378
+    ],
+    "bytes": 34874
+  },
+  {
+    "id": 36,
+    "src": "/posters/poster-36.webp",
+    "title": "RRR",
+    "size": [
+      257,
+      388
+    ],
+    "bytes": 28190
+  }
+]

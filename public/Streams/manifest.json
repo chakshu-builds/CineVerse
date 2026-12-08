@@ -1,0 +1,83 @@
+{
+  "doomsday": {
+    "variants": [
+      {
+        "kind": "480p",
+        "width": 854,
+        "height": 480,
+        "fps": 23.976023976023978,
+        "seconds": 129.6295,
+        "segments": 30,
+        "bandwidth": 1506874,
+        "average": 951510,
+        "path": "480p/index.m3u8"
+      },
+      {
+        "kind": "source",
+        "width": 1920,
+        "height": 1080,
+        "fps": 23.976023976023978,
+        "seconds": 129.6295,
+        "segments": 30,
+        "bandwidth": 4404941,
+        "average": 1304328,
+        "path": "source/index.m3u8"
+      }
+    ],
+    "max_segment_boundary_difference_s": 0.041707999999999856
+  },
+  "ramayana": {
+    "variants": [
+      {
+        "kind": "480p",
+        "width": 854,
+        "height": 480,
+        "fps": 23.976023976023978,
+        "seconds": 249.874625,
+        "segments": 46,
+        "bandwidth": 1269316,
+        "average": 1016143,
+        "path": "480p/index.m3u8"
+      },
+      {
+        "kind": "source",
+        "width": 1280,
+        "height": 720,
+        "fps": 23.976023976023978,
+        "seconds": 249.874626,
+        "segments": 46,
+        "bandwidth": 2453570,
+        "average": 1689604,
+        "path": "source/index.m3u8"
+      }
+    ],
+    "max_segment_boundary_difference_s": 0.041707999999999856
+  },
+  "kalki": {
+    "variants": [
+      {
+        "kind": "480p",
+        "width": 854,
+        "height": 480,
+        "fps": 60.0,
+        "seconds": 160.216676,
+        "segments": 32,
+        "bandwidth": 1409588,
+        "average": 1033540,
+        "path": "480p/index.m3u8"
+      },
+      {
+        "kind": "source",
+        "width": 1280,
+        "height": 720,
+        "fps": 60.0,
+        "seconds": 160.216677,
+        "segments": 32,
+        "bandwidth": 3354526,
+        "average": 1960753,
+        "path": "source/index.m3u8"
+      }
+    ],
+    "max_segment_boundary_difference_s": 0.016666000000000736
+  }
+}

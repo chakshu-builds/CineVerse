@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+enum SeatStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+}
+
+enum DetailedCategory {
+  CLASSIC
+  PRIME
+  ROYAL_RECLINER
+  ROYAL_SOFA
+  VIP_LOUNGE
+  BALCONY
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+model GuestSession {
+  id               String     @id @default(cuid())
+  sessionTokenHash String     @unique
+  email            String?
+  createdAt        DateTime   @default(now())
+  expiresAt        DateTime
+  lastSeenAt       DateTime   @default(now())
+
+  seatHolds        SeatHold[]
+  bookings         Booking[]
+
+  @@index([expiresAt])
+}
+
+model Movie {
+  id           String      @id
+  slug         String      @unique
+  title        String
+  tagline      String
+  subtitle     String
+  description  String
+  genre        String
+  availability String
+  backdropSrc  String
+  cardSrc      String?
+  hlsStreamSrc String
+  languages    String[]
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  screenings   Screening[]
+}
+
+model Auditorium {
+  id         String      @id
+  slug       String      @unique
+  name       String
+  chain      String
+  experience String
+  totalSeats Int
+  createdAt  DateTime    @default(now())
+
+  seats      Seat[]
+  screenings Screening[]
+}
+
+model Seat {
+  id               String           @id
+  auditoriumId     String
+  meshName         String
+  row              String
+  seatNumber       Int
+  displayCode      String
+  category         String
+  detailedCategory DetailedCategory
+  deck             String
+  sofaPairLabel    String?
+  posX             Float
+  posY             Float
+  posZ             Float
+  viewPositionJson Json
+  viewTargetJson   Json
+  viewFov          Float
+  createdAt        DateTime         @default(now())
+
+  auditorium       Auditorium       @relation(fields: [auditoriumId], references: [id], onDelete: Cascade)
+  screeningSeats   ScreeningSeat[]
+
+  @@unique([auditoriumId, meshName])
+  @@index([auditoriumId, detailedCategory])
+}
+
+model Screening {
+  id               String          @id @default(cuid())
+  movieId          String
+  auditoriumId     String
+  screeningDate    String          // YYYY-MM-DD
+  showtime         String          // HH:mm
+  language         String
+  isDemo           Boolean         @default(true)
+  pricingPaiseJson Json
+  status           String          @default("ACTIVE")
+  createdAt        DateTime        @default(now())
+
+  movie            Movie           @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  auditorium       Auditorium      @relation(fields: [auditoriumId], references: [id], onDelete: Cascade)
+  screeningSeats   ScreeningSeat[]
+  seatHolds        SeatHold[]
+  bookings         Booking[]
+
+  @@unique([movieId, auditoriumId, screeningDate, showtime, language])
+  @@index([movieId, screeningDate])
+}
+
+model ScreeningSeat {
+  id          String     @id @default(cuid())
+  screeningId String
+  seatId      String
+  pricePaise  Int
+  status      SeatStatus @default(AVAILABLE)
+  updatedAt   DateTime   @updatedAt
+
+  screening   Screening    @relation(fields: [screeningId], references: [id], onDelete: Cascade)
+  seat        Seat         @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  activeHold  SeatHold?
+  bookingItem BookingItem?
+
+  @@unique([screeningId, seatId])
+  @@index([screeningId, status])
+}
+
+model SeatHold {
+  id              String       @id @default(cuid())
+  screeningId     String
+  screeningSeatId String       @unique
+  seatId          String
+  guestSessionId  String
+  expiresAt       DateTime
+  createdAt       DateTime     @default(now())
+
+  screening       Screening     @relation(fields: [screeningId], references: [id], onDelete: Cascade)
+  screeningSeat   ScreeningSeat @relation(fields: [screeningSeatId], references: [id], onDelete: Cascade)
+  guestSession    GuestSession  @relation(fields: [guestSessionId], references: [id], onDelete: Cascade)
+
+  @@index([screeningId, guestSessionId])
+  @@index([expiresAt])
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  bookingRef      String        @unique
+  accessTokenHash String        @unique
+  idempotencyKey  String        @unique
+  screeningId     String
+  guestSessionId  String
+  customerName    String
+  customerEmail   String
+  customerPhone   String?
+  guestCount      Int
+  subtotalPaise   Int
+  feePaise        Int
+  totalPaise      Int
+  status          BookingStatus @default(CONFIRMED)
+  isDemo          Boolean       @default(true)
+  confirmedAt     DateTime      @default(now())
+  createdAt       DateTime      @default(now())
+
+  screening       Screening     @relation(fields: [screeningId], references: [id], onDelete: Restrict)
+  guestSession    GuestSession  @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
+  items           BookingItem[]
+  tickets         Ticket[]
+
+  @@index([guestSessionId, createdAt])
+  @@index([customerEmail])
+}
+
+model BookingItem {
+  id              String           @id @default(cuid())
+  bookingId       String
+  screeningSeatId String           @unique
+  seatId          String
+  seatCode        String
+  category        DetailedCategory
+  pricePaise      Int
+
+  booking         Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  screeningSeat   ScreeningSeat    @relation(fields: [screeningSeatId], references: [id], onDelete: Restrict)
+  ticket          Ticket?
+}
+
+model Ticket {
+  id                String      @id @default(cuid())
+  bookingId         String
+  bookingItemId     String      @unique
+  ticketCode        String      @unique
+  verificationToken String      @unique
+  seatCode          String
+  category          String
+  checkedInAt       DateTime?
+  createdAt         DateTime    @default(now())
+
+  booking           Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingItem       BookingItem @relation(fields: [bookingItemId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  eventType      String
+  actorSessionId String?
+  screeningId    String?
+  bookingId      String?
+  seatIds        String[]
+  metadataJson   Json?
+  createdAt      DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([screeningId])
+}

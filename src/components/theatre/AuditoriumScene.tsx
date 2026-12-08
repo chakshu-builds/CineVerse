@@ -1,0 +1,1141 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef } from "react";
+import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
+import { OrbitControls, useGLTF } from "@react-three/drei";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import Hls from "hls.js";
+import gsap from "gsap";
+import type { EnrichedSeat } from "@/data/bookingConfig";
+
+export type CameraPreset = "overview" | "mainFloor" | "balcony" | "royalLounge";
+export type LightingMode = "booking" | "preview";
+
+export interface CameraSample {
+  frame: number;
+  progress: number;
+  position: [number, number, number];
+  quaternion_xyzw: [number, number, number, number];
+  vertical_fov_degrees: number;
+}
+
+export interface ExportedLight {
+  name: string;
+  type: string;
+  position: [number, number, number];
+  color_linear: [number, number, number];
+  blender_energy_watts: number;
+}
+
+interface AuditoriumSceneProps {
+  movieId: string;
+  hlsStreamSrc: string;
+  seatsById: Map<string, EnrichedSeat>;
+  selectedSeatIds: string[];
+  bookedSeatIds: Set<string>;
+  heldSeatIds: Set<string>;
+  hoveredSeatId: string | null;
+  cameraPreset: CameraPreset;
+  presetTrigger: number;
+  previewSeat: EnrichedSeat | null;
+  previewTrigger: number;
+  lightingMode: LightingMode;
+  isMuted: boolean;
+  skipEntrance: boolean;
+  reducedMotion: boolean;
+  onMuteStateChange?: (muted: boolean) => void;
+  onHoverSeat: (seatId: string | null, clientPos?: { x: number; y: number }) => void;
+  onSelectSeat: (seatId: string) => void;
+  onEntranceComplete: () => void;
+  onSceneReady: () => void;
+  onWebGLError: () => void;
+  cameraSamples: CameraSample[];
+  exportedLights: ExportedLight[];
+}
+
+const PRESET_VIEWS: Record<
+  CameraPreset,
+  { pos: [number, number, number]; target: [number, number, number]; fov: number }
+> = {
+  overview: { pos: [0, 9.0, -2.0], target: [0, 3.2, -16.5], fov: 56 },
+  mainFloor: { pos: [0, 5.0, -2.6], target: [0, 1.4, -11.5], fov: 48 },
+  balcony: { pos: [0, 8.7, -18.0], target: [0, 6.25, -26.2], fov: 43 },
+  royalLounge: { pos: [0, 5.9, -14.2], target: [0, 3.25, -22.8], fov: 46 },
+};
+
+const LIGHTING_PRESETS: Record<
+  LightingMode,
+  {
+    ambient: number;
+    hemi: number;
+    env: number;
+    keyMult: number;
+    overhead: number;
+    screenBounce: number;
+  }
+> = {
+  booking: {
+    ambient: 0.22,
+    hemi: 0.42,
+    env: 0.72,
+    keyMult: 0.46,
+    overhead: 20,
+    screenBounce: 18,
+  },
+  preview: {
+    ambient: 0.08,
+    hemi: 0.16,
+    env: 0.28,
+    keyMult: 0.11,
+    overhead: 3.5,
+    screenBounce: 28,
+  },
+};
+
+function destroyHlsInstance(instance: Hls | null) {
+  if (!instance) return;
+  try {
+    instance.stopLoad();
+    instance.detachMedia();
+    instance.destroy();
+  } catch {
+    // Ignore teardown errors
+  }
+}
+
+type AuditoriumContentProps = Omit<AuditoriumSceneProps, "onWebGLError">;
+
+function AuditoriumContent({
+  movieId,
+  hlsStreamSrc,
+  seatsById,
+  selectedSeatIds,
+  bookedSeatIds,
+  heldSeatIds,
+  hoveredSeatId,
+  cameraPreset,
+  presetTrigger,
+  previewSeat,
+  previewTrigger,
+  lightingMode,
+  isMuted,
+  skipEntrance,
+  reducedMotion,
+  onMuteStateChange,
+  onHoverSeat,
+  onSelectSeat,
+  onEntranceComplete,
+  onSceneReady,
+  cameraSamples,
+  exportedLights,
+}: AuditoriumContentProps) {
+  const { scene } = useGLTF("/theatre/CineVerse_Web.glb");
+  const { camera, gl, scene: threeScene } = useThree();
+  const cameraRef = useRef(camera);
+  const threeSceneRef = useRef(threeScene);
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const [controlsEnabled, setControlsEnabled] = React.useState(false);
+  const isAnimatingCameraRef = useRef(false);
+  const entranceDoneRef = useRef(false);
+  const entranceStartRef = useRef<number | null>(null);
+  const readyNotifiedRef = useRef(false);
+  const lightingModeRef = useRef(lightingMode);
+  useEffect(() => {
+    lightingModeRef.current = lightingMode;
+  }, [lightingMode]);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const isMutedRef = useRef(isMuted);
+  const onMuteStateChangeRef = useRef(onMuteStateChange);
+  useEffect(() => {
+    onMuteStateChangeRef.current = onMuteStateChange;
+  }, [onMuteStateChange]);
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+      if (!isMuted) {
+        videoRef.current.volume = 0.8;
+        videoRef.current.play().catch(() => {});
+      }
+    }
+  }, [isMuted]);
+
+  // Lighting refs for smooth GSAP transitions between Booking Mode and Seat Preview Mode
+  const ambientLightRef = useRef<THREE.AmbientLight | null>(null);
+  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const overheadFrontRef = useRef<THREE.PointLight | null>(null);
+  const overheadRearRef = useRef<THREE.PointLight | null>(null);
+  const screenBounceRef = useRef<THREE.PointLight | null>(null);
+  const keyLightRefs = useRef<Array<THREE.PointLight | null>>([]);
+  const lightingScaleRef = useRef({ keyMult: LIGHTING_PRESETS.booking.keyMult });
+
+  // Performance telemetry refs
+  const perfRef = useRef({ frames: 0, lastTime: 0 });
+  const lookVelRef = useRef({ yaw: 0, pitch: 0 });
+
+  useEffect(() => {
+    cameraRef.current = camera;
+    threeSceneRef.current = threeScene;
+  }, [camera, threeScene]);
+
+  // PMREM indirect environment lighting so velvet sheen, satin walnut & champagne brass render photorealistically
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    pmrem.compileEquirectangularShader();
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    const targetScene = threeSceneRef.current;
+    targetScene.environment = envRT.texture;
+    targetScene.environmentIntensity = LIGHTING_PRESETS.booking.env;
+
+    return () => {
+      if (targetScene.environment === envRT.texture) {
+        targetScene.environment = null;
+      }
+      envRT.dispose();
+      roomEnv.dispose();
+      pmrem.dispose();
+    };
+  }, [gl]);
+
+  // Store original materials per seat mesh without mutating shared GLB materials
+  const seatMeshMapRef = useRef<
+    Map<
+      string,
+      Array<{ mesh: THREE.Mesh; origMaterial: THREE.Material | THREE.Material[] }>
+    >
+  >(new Map());
+
+  // Cached velvet-preserving highlight clones per original material
+  const selectedCloneCacheRef = useRef<Map<THREE.Material, THREE.Material>>(new Map());
+  const hoveredCloneCacheRef = useRef<Map<THREE.Material, THREE.Material>>(new Map());
+
+  // Distinct muted materials for booked / held seats (#241419 charcoal-burgundy, #6E4B56 dusty mauve)
+  const statusMaterials = useMemo(() => {
+    return {
+      booked: new THREE.MeshStandardMaterial({
+        color: new THREE.Color("#241419"),
+        emissive: new THREE.Color("#0B090A"),
+        emissiveIntensity: 0.04,
+        roughness: 0.92,
+        metalness: 0.02,
+      }),
+      held: new THREE.MeshStandardMaterial({
+        color: new THREE.Color("#6E4B56"),
+        emissive: new THREE.Color("#C9B9BE"),
+        emissiveIntensity: 0.08,
+        roughness: 0.82,
+        metalness: 0.03,
+      }),
+    };
+  }, []);
+
+  useEffect(() => {
+    const selectedCache = selectedCloneCacheRef.current;
+    const hoveredCache = hoveredCloneCacheRef.current;
+    return () => {
+      Object.values(statusMaterials).forEach((m) => m.dispose());
+      selectedCache.forEach((m) => m.dispose());
+      hoveredCache.forEach((m) => m.dispose());
+      selectedCache.clear();
+      hoveredCache.clear();
+    };
+  }, [statusMaterials]);
+
+  // Index all 250 SEAT_* nodes, tune PBR envMapIntensity & tag child meshes for raycasting
+  useEffect(() => {
+    const map = new Map<
+      string,
+      Array<{ mesh: THREE.Mesh; origMaterial: THREE.Material | THREE.Material[] }>
+    >();
+
+    const tuneMat = (m: THREE.Material) => {
+      if (m instanceof THREE.MeshPhysicalMaterial) {
+        if (m.metalness > 0.4) {
+          // Champagne brass cupholders & railings
+          m.roughness = Math.min(0.32, m.roughness);
+          m.envMapIntensity = 1.55;
+        } else if (m.sheen > 0) {
+          // Luxury burgundy velvet upholstery with visible stitching & soft grazing sheen
+          m.sheen = Math.max(0.8, m.sheen);
+          m.sheenRoughness = 0.58;
+          m.envMapIntensity = 0.75;
+        } else {
+          m.envMapIntensity = 0.62;
+        }
+        m.needsUpdate = true;
+      } else if (m instanceof THREE.MeshStandardMaterial) {
+        if (m.metalness > 0.4) {
+          m.roughness = Math.min(0.32, m.roughness);
+          m.envMapIntensity = 1.55;
+        } else {
+          m.envMapIntensity = 0.65;
+        }
+        m.needsUpdate = true;
+      }
+    };
+
+    scene.traverse((obj) => {
+      if (obj.name && seatsById.has(obj.name)) {
+        const seatId = obj.name;
+        const entries: Array<{
+          mesh: THREE.Mesh;
+          origMaterial: THREE.Material | THREE.Material[];
+        }> = [];
+        obj.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const mesh = child as THREE.Mesh;
+            mesh.userData.seatId = seatId;
+            mesh.frustumCulled = true;
+            if (Array.isArray(mesh.material)) {
+              mesh.material.forEach(tuneMat);
+            } else if (mesh.material) {
+              tuneMat(mesh.material);
+            }
+            entries.push({ mesh, origMaterial: mesh.material });
+          }
+        });
+        if (entries.length > 0) {
+          map.set(seatId, entries);
+        }
+      } else if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.frustumCulled = true;
+        if (mesh.name !== "CINEMA_SCREEN") {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach(tuneMat);
+          } else if (mesh.material) {
+            tuneMat(mesh.material);
+          }
+        }
+      }
+    });
+
+    seatMeshMapRef.current = map;
+  }, [scene, seatsById]);
+
+  // Apply seat availability & velvet-preserving selection/hover states
+  useEffect(() => {
+    const getVariantMaterial = (
+      orig: THREE.Material | THREE.Material[],
+      mode: "selected" | "hovered"
+    ): THREE.Material | THREE.Material[] => {
+      const cache =
+        mode === "selected" ? selectedCloneCacheRef.current : hoveredCloneCacheRef.current;
+
+      const cloneOne = (mat: THREE.Material): THREE.Material => {
+        const existing = cache.get(mat);
+        if (existing) return existing;
+        const cloned = mat.clone();
+        if (
+          cloned instanceof THREE.MeshStandardMaterial ||
+          cloned instanceof THREE.MeshPhysicalMaterial
+        ) {
+          cloned.emissive = new THREE.Color(mode === "selected" ? "#8E1F42" : "#C9B9BE");
+          cloned.emissiveIntensity = mode === "selected" ? 0.22 : 0.08;
+          if (cloned instanceof THREE.MeshPhysicalMaterial && cloned.sheen > 0) {
+            cloned.sheenColor = new THREE.Color(mode === "selected" ? "#F5F1EB" : "#E295AD");
+            cloned.sheen = Math.min(1, cloned.sheen + 0.25);
+          }
+        }
+        cache.set(mat, cloned);
+        return cloned;
+      };
+
+      return Array.isArray(orig) ? orig.map(cloneOne) : cloneOne(orig);
+    };
+
+    const selectedSet = new Set(selectedSeatIds);
+    seatMeshMapRef.current.forEach((entries, seatId) => {
+      for (const { mesh, origMaterial } of entries) {
+        if (selectedSet.has(seatId)) {
+          mesh.material = getVariantMaterial(origMaterial, "selected");
+        } else if (bookedSeatIds.has(seatId)) {
+          mesh.material = statusMaterials.booked;
+        } else if (heldSeatIds.has(seatId)) {
+          mesh.material = statusMaterials.held;
+        } else if (hoveredSeatId === seatId) {
+          mesh.material = getVariantMaterial(origMaterial, "hovered");
+        } else {
+          mesh.material = origMaterial;
+        }
+      }
+    });
+  }, [selectedSeatIds, bookedSeatIds, heldSeatIds, hoveredSeatId, statusMaterials]);
+
+  // Map live HLS trailer onto CINEMA_SCREEN using THREE.VideoTexture
+  useEffect(() => {
+    const screenObj = scene.getObjectByName("CINEMA_SCREEN") as THREE.Mesh | undefined;
+    if (!screenObj) {
+      if (!readyNotifiedRef.current) {
+        readyNotifiedRef.current = true;
+        onSceneReady();
+      }
+      return;
+    }
+
+    const origScreenMat = screenObj.material;
+    const video = document.createElement("video");
+    video.muted = isMutedRef.current;
+    video.volume = 0.8;
+    video.loop = true;
+    video.playsInline = true;
+    video.crossOrigin = "anonymous";
+    video.preload = "auto";
+    videoRef.current = video;
+
+    const videoTexture = new THREE.VideoTexture(video);
+    videoTexture.colorSpace = THREE.SRGBColorSpace;
+    videoTexture.flipY = false;
+    videoTexture.minFilter = THREE.LinearFilter;
+    videoTexture.magFilter = THREE.LinearFilter;
+    videoTexture.generateMipmaps = false;
+
+    // Cover 100% of CINEMA_SCREEN (18m x 7m) edge-to-edge without black bars or distortion
+    const applyCoverAspect = () => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      const videoAspect = video.videoWidth / video.videoHeight;
+      const box = new THREE.Box3().setFromObject(screenObj);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const screenAspect = size.x > 0 && size.y > 0 ? size.x / size.y : 18 / 7;
+
+      if (screenAspect > videoAspect) {
+        const repeatY = videoAspect / screenAspect;
+        videoTexture.repeat.set(1, repeatY);
+        videoTexture.offset.set(0, (1 - repeatY) / 2);
+      } else {
+        const repeatX = screenAspect / videoAspect;
+        videoTexture.repeat.set(repeatX, 1);
+        videoTexture.offset.set((1 - repeatX) / 2, 0);
+      }
+      videoTexture.needsUpdate = true;
+    };
+    video.addEventListener("loadedmetadata", applyCoverAspect);
+
+    const screenMat = new THREE.MeshStandardMaterial({
+      map: videoTexture,
+      emissiveMap: videoTexture,
+      emissive: new THREE.Color("#ffffff"),
+      emissiveIntensity: 1.08,
+      roughness: 0.92,
+      metalness: 0.0,
+      toneMapped: false,
+    });
+    screenObj.material = screenMat;
+
+    let hls: Hls | null = null;
+    let disposed = false;
+
+    const notifyReady = () => {
+      if (disposed || readyNotifiedRef.current) return;
+      readyNotifiedRef.current = true;
+      onSceneReady();
+    };
+
+    let unlockListenerAttached = false;
+    const unlockAudioOnGesture = () => {
+      if (disposed || isMutedRef.current) return;
+      video.muted = false;
+      video.volume = 0.8;
+      video.play().catch(() => {});
+      onMuteStateChangeRef.current?.(false);
+    };
+
+    const startPlayback = async () => {
+      if (disposed) return;
+      applyCoverAspect();
+      try {
+        video.muted = isMutedRef.current;
+        video.volume = 0.8;
+        await video.play();
+      } catch {
+        // Browser blocked unmuted autoplay: play muted and unlock on first user pointer gesture
+        video.muted = true;
+        onMuteStateChangeRef.current?.(true);
+        await video.play().catch(() => {});
+        if (!unlockListenerAttached) {
+          unlockListenerAttached = true;
+          window.addEventListener("pointerdown", unlockAudioOnGesture, { once: true });
+        }
+      }
+      notifyReady();
+    };
+
+    // Safety timeout so scene always reveals even if stream buffers slowly
+    const safetyTimer = window.setTimeout(notifyReady, 3500);
+
+    if (Hls.isSupported()) {
+      hls = new Hls({
+        startLevel: -1,
+        capLevelToPlayerSize: true,
+        enableWorker: true,
+        maxBufferLength: 18,
+        maxMaxBufferLength: 36,
+      });
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (!data.fatal || disposed) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          hls?.startLoad();
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls?.recoverMediaError();
+        } else {
+          notifyReady();
+        }
+      });
+      hls.loadSource(hlsStreamSrc);
+      hls.attachMedia(video);
+      video.addEventListener("loadeddata", startPlayback, { once: true });
+    } else if (video.canPlayType("application/vnd.apple.mpegurl") !== "") {
+      video.src = hlsStreamSrc;
+      video.load();
+      video.addEventListener("loadeddata", startPlayback, { once: true });
+    } else {
+      notifyReady();
+    }
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(safetyTimer);
+      window.removeEventListener("pointerdown", unlockAudioOnGesture);
+      video.removeEventListener("loadedmetadata", applyCoverAspect);
+      video.removeEventListener("loadeddata", startPlayback);
+      videoRef.current = null;
+      destroyHlsInstance(hls);
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      videoTexture.dispose();
+      screenMat.dispose();
+      screenObj.material = origScreenMat;
+    };
+  }, [scene, hlsStreamSrc, movieId, onSceneReady]);
+
+  // Handle skipEntrance or reducedMotion immediately
+  useEffect(() => {
+    const cam = cameraRef.current;
+    if ((skipEntrance || reducedMotion) && !entranceDoneRef.current) {
+      entranceDoneRef.current = true;
+      const ov = PRESET_VIEWS.overview;
+      cam.position.set(...ov.pos);
+      if (cam instanceof THREE.PerspectiveCamera) {
+        cam.fov = ov.fov;
+        cam.updateProjectionMatrix();
+      }
+      if (controlsRef.current) {
+        controlsRef.current.target.set(...ov.target);
+        controlsRef.current.update();
+      }
+      setControlsEnabled(true);
+      onEntranceComplete();
+    }
+  }, [skipEntrance, reducedMotion, onEntranceComplete]);
+
+  // Smooth GSAP camera transition helper
+  const animateCameraTo = (
+    pos: [number, number, number],
+    target: [number, number, number],
+    fov: number,
+    durationSec = 1.15
+  ) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!ctrl) return;
+    isAnimatingCameraRef.current = true;
+    ctrl.enabled = false;
+    const persp = cam as THREE.PerspectiveCamera;
+
+    gsap.killTweensOf(cam.position);
+    gsap.killTweensOf(ctrl.target);
+    gsap.killTweensOf(persp);
+
+    if (reducedMotion) {
+      cam.position.set(...pos);
+      ctrl.target.set(...target);
+      persp.fov = fov;
+      persp.updateProjectionMatrix();
+      cam.lookAt(ctrl.target);
+      ctrl.update();
+      ctrl.enabled = true;
+      isAnimatingCameraRef.current = false;
+      return;
+    }
+
+    gsap.to(cam.position, {
+      x: pos[0],
+      y: pos[1],
+      z: pos[2],
+      duration: durationSec,
+      ease: "power3.inOut",
+      onUpdate: () => {
+        cam.lookAt(ctrl.target);
+      },
+    });
+
+    gsap.to(ctrl.target, {
+      x: target[0],
+      y: target[1],
+      z: target[2],
+      duration: durationSec,
+      ease: "power3.inOut",
+      onUpdate: () => {
+        cam.lookAt(ctrl.target);
+      },
+      onComplete: () => {
+        cam.lookAt(ctrl.target);
+        ctrl.update();
+        ctrl.enabled = lightingModeRef.current !== "preview";
+        isAnimatingCameraRef.current = false;
+      },
+    });
+
+    gsap.to(persp, {
+      fov,
+      duration: durationSec,
+      ease: "power3.inOut",
+      onUpdate: () => persp.updateProjectionMatrix(),
+    });
+  };
+
+  // Allow immediate mouse/trackpad takeover at any time (cancels entrance tour or camera tween)
+  useEffect(() => {
+    const dom = gl.domElement;
+    const handleUserTakeover = () => {
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (!entranceDoneRef.current) {
+        entranceDoneRef.current = true;
+        if (ctrl) {
+          const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+          ctrl.target.copy(cam.position).addScaledVector(forward, 10);
+          ctrl.update();
+        }
+        setControlsEnabled(true);
+        onEntranceComplete();
+      }
+      if (isAnimatingCameraRef.current) {
+        gsap.killTweensOf(cam.position);
+        if (ctrl) {
+          gsap.killTweensOf(ctrl.target);
+          ctrl.enabled = true;
+          ctrl.update();
+        }
+        gsap.killTweensOf(cam);
+        isAnimatingCameraRef.current = false;
+      }
+    };
+
+    dom.addEventListener("pointerdown", handleUserTakeover, { passive: true });
+    dom.addEventListener("wheel", handleUserTakeover, { passive: true });
+    return () => {
+      dom.removeEventListener("pointerdown", handleUserTakeover);
+      dom.removeEventListener("wheel", handleUserTakeover);
+    };
+  }, [gl, onEntranceComplete]);
+
+  // Smooth damped 360° circular Neck Look (Yaw + Pitch) & FOV zoom in Seat Preview Mode
+  useEffect(() => {
+    if (lightingMode !== "preview") return;
+    const dom = gl.domElement;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.button !== 2) return;
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      try {
+        dom.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture unavailable
+      }
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (isAnimatingCameraRef.current) {
+        gsap.killTweensOf(cam.position);
+        if (ctrl) gsap.killTweensOf(ctrl.target);
+        gsap.killTweensOf(cam);
+        isAnimatingCameraRef.current = false;
+      }
+      document.body.style.cursor = "grabbing";
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (isAnimatingCameraRef.current) {
+        gsap.killTweensOf(cam.position);
+        if (ctrl) gsap.killTweensOf(ctrl.target);
+        gsap.killTweensOf(cam);
+        isAnimatingCameraRef.current = false;
+      }
+
+      // Apply immediate circular rotation + store velocity for silky inertia glide
+      const dYaw = dx * 0.0052;
+      const dPitch = dy * 0.0044;
+      lookVelRef.current.yaw = dYaw * 0.45;
+      lookVelRef.current.pitch = dPitch * 0.45;
+
+      const euler = new THREE.Euler().setFromQuaternion(cam.quaternion, "YXZ");
+      euler.y += dYaw;
+      euler.x = THREE.MathUtils.clamp(euler.x + dPitch, -1.05, 1.2);
+      euler.z = 0;
+      cam.quaternion.setFromEuler(euler);
+    };
+
+    const onUp = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      try {
+        dom.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      document.body.style.cursor = "grab";
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (isAnimatingCameraRef.current) {
+        gsap.killTweensOf(cam.position);
+        if (ctrl) gsap.killTweensOf(ctrl.target);
+        gsap.killTweensOf(cam);
+        isAnimatingCameraRef.current = false;
+      }
+
+      if (e.ctrlKey && cam instanceof THREE.PerspectiveCamera) {
+        cam.fov = THREE.MathUtils.clamp(cam.fov + e.deltaY * 0.03, 32, 68);
+        cam.updateProjectionMatrix();
+        return;
+      }
+
+      const euler = new THREE.Euler().setFromQuaternion(cam.quaternion, "YXZ");
+      if (Math.abs(e.deltaX) > 0.5) {
+        euler.y -= e.deltaX * 0.0028;
+      }
+      if (Math.abs(e.deltaY) > 0.5) {
+        euler.x = THREE.MathUtils.clamp(euler.x - e.deltaY * 0.0022, -1.05, 1.2);
+      }
+      euler.z = 0;
+      cam.quaternion.setFromEuler(euler);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cam = cameraRef.current;
+      const euler = new THREE.Euler().setFromQuaternion(cam.quaternion, "YXZ");
+      const step = 0.06;
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+        euler.y += step;
+      } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+        euler.y -= step;
+      } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+        euler.x = THREE.MathUtils.clamp(euler.x + step, -1.05, 1.2);
+      } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
+        euler.x = THREE.MathUtils.clamp(euler.x - step, -1.05, 1.2);
+      } else {
+        return;
+      }
+      euler.z = 0;
+      cam.quaternion.setFromEuler(euler);
+    };
+
+    document.body.style.cursor = "grab";
+    dom.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    dom.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      lookVelRef.current = { yaw: 0, pitch: 0 };
+      document.body.style.cursor = "auto";
+      dom.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      dom.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [gl, lightingMode]);
+
+  // Trigger camera preset changes
+  useEffect(() => {
+    if (presetTrigger === 0) return;
+    entranceDoneRef.current = true;
+    const view = PRESET_VIEWS[cameraPreset];
+    animateCameraTo(view.pos, view.target, view.fov, 1.1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetTrigger, cameraPreset]);
+
+  // Trigger individual seat viewpoint preview (30-35mm natural focal length + railing/seatback clearance)
+  useEffect(() => {
+    if (previewTrigger === 0 || !previewSeat) return;
+    entranceDoneRef.current = true;
+    const rawPos = previewSeat.seat_view.position;
+    const pos: [number, number, number] = [
+      rawPos[0],
+      rawPos[1] + (previewSeat.deck === "balcony" ? 0.16 : 0.12),
+      rawPos[2] + 0.18,
+    ];
+    const screenTarget: [number, number, number] = [0, 5.05, -0.2];
+    const dir = new THREE.Vector3(
+      screenTarget[0] - pos[0],
+      screenTarget[1] - pos[1],
+      screenTarget[2] - pos[2]
+    ).normalize();
+    const shortTarget: [number, number, number] = [
+      pos[0] + dir.x * 1.1,
+      pos[1] + dir.y * 1.1,
+      pos[2] + dir.z * 1.1,
+    ];
+    const naturalFov = Math.min(40, Math.max(36, previewSeat.seat_view.vertical_fov_degrees * 0.78));
+    animateCameraTo(pos, shortTarget, naturalFov, 1.25);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewTrigger, previewSeat]);
+
+  // Camera entrance tour from camera_path.json + safe anti-clipping bounds + perf telemetry
+  useFrame((state) => {
+    const now = performance.now();
+    if (perfRef.current.lastTime === 0) {
+      perfRef.current.lastTime = now;
+    }
+    perfRef.current.frames += 1;
+    if (now - perfRef.current.lastTime >= 1000) {
+      const fps = Math.round((perfRef.current.frames * 1000) / (now - perfRef.current.lastTime));
+      (window as unknown as Record<string, unknown>).__CINEVERSE_PERF__ = {
+        fps,
+        drawCalls: gl.info.render.calls,
+        triangles: gl.info.render.triangles,
+      };
+      perfRef.current.frames = 0;
+      perfRef.current.lastTime = now;
+    }
+
+    const cam = cameraRef.current;
+    if (!entranceDoneRef.current && cameraSamples.length > 1) {
+      if (entranceStartRef.current === null) {
+        entranceStartRef.current = state.clock.elapsedTime;
+      }
+      const elapsed = state.clock.elapsedTime - entranceStartRef.current;
+      const tourDuration = 5.2; // Crisp 5.2s entrance along exported Blender path
+      const t = Math.min(1, elapsed / tourDuration);
+      const exactIdx = t * (cameraSamples.length - 1);
+      const i0 = Math.floor(exactIdx);
+      const i1 = Math.min(cameraSamples.length - 1, i0 + 1);
+      const alpha = exactIdx - i0;
+
+      const s0 = cameraSamples[i0];
+      const s1 = cameraSamples[i1];
+
+      cam.position.set(
+        THREE.MathUtils.lerp(s0.position[0], s1.position[0], alpha),
+        THREE.MathUtils.lerp(s0.position[1], s1.position[1], alpha),
+        THREE.MathUtils.lerp(s0.position[2], s1.position[2], alpha)
+      );
+
+      const q0 = new THREE.Quaternion(...s0.quaternion_xyzw);
+      const q1 = new THREE.Quaternion(...s1.quaternion_xyzw);
+      cam.quaternion.copy(q0).slerp(q1, alpha);
+
+      if (cam instanceof THREE.PerspectiveCamera) {
+        cam.fov = THREE.MathUtils.lerp(
+          s0.vertical_fov_degrees,
+          s1.vertical_fov_degrees,
+          alpha
+        );
+        cam.updateProjectionMatrix();
+      }
+
+      if (t >= 1) {
+        entranceDoneRef.current = true;
+        if (controlsRef.current) {
+          controlsRef.current.target.set(...PRESET_VIEWS.overview.target);
+          controlsRef.current.update();
+        }
+        setControlsEnabled(true);
+        onEntranceComplete();
+      }
+      return;
+    }
+
+    // Smooth inertia glide for 360° circular Neck Look in Seat Preview Mode
+    if (lightingModeRef.current === "preview" && !isAnimatingCameraRef.current) {
+      const { yaw, pitch } = lookVelRef.current;
+      if (Math.abs(yaw) > 0.0001 || Math.abs(pitch) > 0.0001) {
+        const euler = new THREE.Euler().setFromQuaternion(cam.quaternion, "YXZ");
+        euler.y += yaw;
+        euler.x = THREE.MathUtils.clamp(euler.x + pitch, -1.05, 1.2);
+        euler.z = 0;
+        cam.quaternion.setFromEuler(euler);
+        lookVelRef.current.yaw *= 0.86;
+        lookVelRef.current.pitch *= 0.86;
+      }
+      return;
+    }
+
+    // Keep orbit target inside auditorium in booking mode without snapping camera position
+    if (!isAnimatingCameraRef.current && entranceDoneRef.current && lightingMode === "booking" && controlsRef.current) {
+      controlsRef.current.target.x = THREE.MathUtils.clamp(controlsRef.current.target.x, -11.5, 11.5);
+      controlsRef.current.target.y = THREE.MathUtils.clamp(controlsRef.current.target.y, 0.5, 8.5);
+      controlsRef.current.target.z = THREE.MathUtils.clamp(controlsRef.current.target.z, -27.5, -1.0);
+    }
+  });
+
+  // Calibrated Three.js lights derived from lights.json (sampled key wall/ceiling fixtures)
+  const keyLights = useMemo(() => {
+    return exportedLights
+      .filter((_, idx) => idx % 2 === 0)
+      .slice(0, 14)
+      .map((l, idx) => ({
+        key: `${l.name}-${idx}`,
+        position: l.position,
+        color: new THREE.Color(
+          l.color_linear[0],
+          l.color_linear[1],
+          l.color_linear[2]
+        ),
+        baseWatts: l.blender_energy_watts,
+      }));
+  }, [exportedLights]);
+
+  // Smooth GSAP lighting preset transitions (Booking Mode <-> Seat Preview Mode)
+  useEffect(() => {
+    const preset = LIGHTING_PRESETS[lightingMode];
+    const targetScene = threeSceneRef.current;
+    const dur = reducedMotion ? 0 : 0.9;
+
+    const applyKeyLights = () => {
+      keyLightRefs.current.forEach((light, idx) => {
+        const meta = keyLights[idx];
+        if (!light || !meta) return;
+        light.intensity = Math.min(
+          46,
+          Math.max(4, meta.baseWatts * lightingScaleRef.current.keyMult)
+        );
+      });
+    };
+
+    if (dur === 0) {
+      if (ambientLightRef.current) ambientLightRef.current.intensity = preset.ambient;
+      if (hemiLightRef.current) hemiLightRef.current.intensity = preset.hemi;
+      if (overheadFrontRef.current) overheadFrontRef.current.intensity = preset.overhead;
+      if (overheadRearRef.current) overheadRearRef.current.intensity = preset.overhead;
+      if (screenBounceRef.current) screenBounceRef.current.intensity = preset.screenBounce;
+      targetScene.environmentIntensity = preset.env;
+      lightingScaleRef.current.keyMult = preset.keyMult;
+      applyKeyLights();
+      return;
+    }
+
+    if (ambientLightRef.current) {
+      gsap.to(ambientLightRef.current, { intensity: preset.ambient, duration: dur, ease: "power2.inOut" });
+    }
+    if (hemiLightRef.current) {
+      gsap.to(hemiLightRef.current, { intensity: preset.hemi, duration: dur, ease: "power2.inOut" });
+    }
+    if (overheadFrontRef.current) {
+      gsap.to(overheadFrontRef.current, { intensity: preset.overhead, duration: dur, ease: "power2.inOut" });
+    }
+    if (overheadRearRef.current) {
+      gsap.to(overheadRearRef.current, { intensity: preset.overhead, duration: dur, ease: "power2.inOut" });
+    }
+    if (screenBounceRef.current) {
+      gsap.to(screenBounceRef.current, { intensity: preset.screenBounce, duration: dur, ease: "power2.inOut" });
+    }
+    gsap.to(targetScene, { environmentIntensity: preset.env, duration: dur, ease: "power2.inOut" });
+    gsap.to(lightingScaleRef.current, {
+      keyMult: preset.keyMult,
+      duration: dur,
+      ease: "power2.inOut",
+      onUpdate: applyKeyLights,
+    });
+  }, [lightingMode, keyLights, reducedMotion]);
+
+  // Selected seat 3D marker positions (subtle floating ivory ring above selected seats)
+  const selectedSeatMarkers = useMemo(() => {
+    const markers: Array<{ id: string; pos: [number, number, number] }> = [];
+    for (const id of selectedSeatIds) {
+      const seat = seatsById.get(id);
+      if (!seat) continue;
+      const [x, y, z] = seat.position;
+      markers.push({
+        id,
+        pos: [x, y + (seat.sofaPairLabel ? 0.85 : 0.95), z],
+      });
+    }
+    return markers;
+  }, [selectedSeatIds, seatsById]);
+
+  const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
+    const seatId = e.object?.userData?.seatId as string | undefined;
+    if (seatId) {
+      e.stopPropagation();
+      document.body.style.cursor = bookedSeatIds.has(seatId) ? "not-allowed" : "pointer";
+      onHoverSeat(seatId, { x: e.clientX, y: e.clientY });
+    }
+  };
+
+  const handlePointerOut = () => {
+    document.body.style.cursor = "auto";
+    if (hoveredSeatId !== null) {
+      onHoverSeat(null);
+    }
+  };
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.delta > 5) return; // Ignore orbit drags
+    const seatId = e.object?.userData?.seatId as string | undefined;
+    if (seatId) {
+      e.stopPropagation();
+      onSelectSeat(seatId);
+    }
+  };
+
+  return (
+    <>
+      <color attach="background" args={["#0B090A"]} />
+      <fogExp2 attach="fog" args={["#0B090A", 0.0085]} />
+      <ambientLight ref={ambientLightRef} intensity={LIGHTING_PRESETS.booking.ambient} color="#2d141c" />
+      <hemisphereLight
+        ref={hemiLightRef}
+        args={["#f5d7b0", "#12060a", LIGHTING_PRESETS.booking.hemi]}
+      />
+
+      {/* Warm auditorium wall & ceiling washes from lights.json */}
+      {keyLights.map((l, idx) => (
+        <pointLight
+          key={l.key}
+          ref={(el) => {
+            keyLightRefs.current[idx] = el;
+          }}
+          position={l.position}
+          color={l.color}
+          intensity={Math.min(46, Math.max(12, l.baseWatts * LIGHTING_PRESETS.booking.keyMult))}
+          distance={22}
+          decay={1.85}
+        />
+      ))}
+
+      {/* Warm architectural overhead seating pools */}
+      <pointLight
+        ref={overheadFrontRef}
+        position={[0, 9.2, -9.5]}
+        color="#ffdcb4"
+        intensity={LIGHTING_PRESETS.booking.overhead}
+        distance={24}
+        decay={1.9}
+      />
+      <pointLight
+        ref={overheadRearRef}
+        position={[0, 9.2, -19.5]}
+        color="#ffdcb4"
+        intensity={LIGHTING_PRESETS.booking.overhead}
+        distance={24}
+        decay={1.9}
+      />
+
+      {/* Dedicated Champagne Brass accent wash over Royal Sofa & VIP Lounge row */}
+      <pointLight
+        position={[0, 5.2, -22.8]}
+        color="#C6A36B"
+        intensity={lightingMode === "booking" ? 11 : 2.2}
+        distance={14}
+        decay={1.9}
+      />
+
+      {/* Subtle screen bounce illumination onto front rows */}
+      <pointLight
+        ref={screenBounceRef}
+        position={[0, 5.2, -3.5]}
+        color="#f7efe6"
+        intensity={LIGHTING_PRESETS.booking.screenBounce}
+        distance={24}
+        decay={2}
+      />
+
+      <primitive
+        object={scene}
+        onPointerMove={handlePointerMove}
+        onPointerOut={handlePointerOut}
+        onClick={handleClick}
+      />
+
+      {/* Refined thin Porcelain White ivory outline + Warm Brass halo above selected seats (preserves velvet texture) */}
+      {selectedSeatMarkers.map((m) => (
+        <group key={m.id} position={m.pos}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.18, 0.215, 32]} />
+            <meshBasicMaterial color="#F5F1EB" side={THREE.DoubleSide} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.1, 0.125, 24]} />
+            <meshBasicMaterial color="#C6A36B" side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+
+      <OrbitControls
+        ref={controlsRef}
+        enabled={(controlsEnabled || skipEntrance) && lightingMode !== "preview"}
+        makeDefault
+        enableRotate
+        enablePan
+        enableZoom
+        screenSpacePanning
+        rotateSpeed={0.75}
+        panSpeed={0.95}
+        zoomSpeed={0.95}
+        enableDamping
+        dampingFactor={0.07}
+        minDistance={1.0}
+        maxDistance={32}
+        minPolarAngle={0.12}
+        maxPolarAngle={Math.PI * 0.85}
+      />
+    </>
+  );
+}
+
+export function AuditoriumScene(props: AuditoriumSceneProps) {
+  return (
+    <div
+      className="relative h-full w-full bg-[#0D090B]"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <Canvas
+        dpr={[1, 1.75]}
+        camera={{ position: [0, 5.7, -22], fov: 49.4, near: 0.15, far: 90 }}
+        gl={{
+          antialias: true,
+          powerPreference: "high-performance",
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.18,
+        }}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener(
+            "webglcontextlost",
+            (e) => {
+              e.preventDefault();
+              props.onWebGLError();
+            },
+            false
+          );
+        }}
+      >
+        <AuditoriumContent {...props} />
+      </Canvas>
+    </div>
+  );
+}
+
+useGLTF.preload("/theatre/CineVerse_Web.glb");
