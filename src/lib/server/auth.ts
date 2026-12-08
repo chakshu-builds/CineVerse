@@ -73,13 +73,20 @@ export async function resolveUserSession(req: NextRequest) {
           emailVerified: true,
           phone: true,
           googleId: true,
+          role: true,
+          status: true,
+          mfaEnabled: true,
           createdAt: true,
         },
       },
     },
   });
 
-  if (!session || session.expiresAt <= new Date()) {
+  if (
+    !session ||
+    session.expiresAt <= new Date() ||
+    session.user.status === "SUSPENDED"
+  ) {
     return null;
   }
 

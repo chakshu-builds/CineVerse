@@ -55,6 +55,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (user.status === "SUSPENDED") {
+      return NextResponse.json(
+        { error: "This account has been suspended. Contact an administrator." },
+        { status: 403 }
+      );
+    }
+
     const { rawToken } = await createUserSession(user.id, req);
     const { linkedBookings } = await associateGuestSessionWithUser(req, user.id);
 

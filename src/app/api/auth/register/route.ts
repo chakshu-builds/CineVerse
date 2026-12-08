@@ -11,21 +11,25 @@ import { prisma } from "@/lib/server/prisma";
 import { checkRateLimit } from "@/lib/server/rateLimit";
 import { generateOpaqueToken, hashToken, verifySameOrigin } from "@/lib/server/session";
 
-const RegisterSchema = z.object({
-  name: z.string().trim().min(2, "Full name is required").max(80),
-  email: z.string().trim().email("Valid email address is required").max(120),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128),
-  phone: z
-    .string()
-    .trim()
-    .regex(/^[+\d\s()-]{7,20}$/, "Invalid phone number")
-    .optional()
-    .or(z.literal("")),
-  emailOptIn: z.boolean().optional().default(false),
-});
+const RegisterSchema = z
+  .object({
+    name: z.string().trim().min(2, "Full name is required").max(80),
+    email: z.string().trim().email("Valid email address is required").max(120),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters")
+      .refine((p) => Buffer.byteLength(p, "utf8") <= 72, {
+        message: "Password must be at most 72 bytes",
+      }),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^[+\d\s()-]{7,20}$/, "Invalid phone number")
+      .optional()
+      .or(z.literal("")),
+    emailOptIn: z.boolean().optional().default(false),
+  })
+  .strict(); // Reject unexpected fields (e.g., role, status) to prevent privilege escalation
 
 export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
@@ -52,10 +56,15 @@ export async function POST(req: NextRequest) {
     const email = parsed.data.email.toLowerCase();
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
-      // Account enumeration protection: generic conflict message
+      // Account enumeration protection: equalize timing & return uniform 202 without issuing a session cookie
+      await hashPassword(parsed.data.password);
       return NextResponse.json(
-        { error: "Unable to create account with these details." },
-        { status: 409 }
+        {
+          ok: true,
+          message:
+            "If this email address is eligible, your account has been prepared. If you already have an account, please sign in.",
+        },
+        { status: 202 }
       );
     }
 

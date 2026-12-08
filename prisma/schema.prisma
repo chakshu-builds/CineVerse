@@ -12,6 +12,25 @@ enum SeatStatus {
   AVAILABLE
   HELD
   BOOKED
+  BLOCKED
+}
+
+enum UserRole {
+  CUSTOMER
+  STAFF
+  MANAGER
+  SUPER_ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum TicketStatus {
+  VALID
+  CHECKED_IN
+  CANCELLED
 }
 
 enum DetailedCategory {
@@ -62,9 +81,12 @@ model Movie {
   backdropSrc  String
   cardSrc      String?
   hlsStreamSrc String
-  languages    String[]
-  isActive     Boolean     @default(true)
-  createdAt    DateTime    @default(now())
+  languages      String[]
+  isActive       Boolean         @default(true)
+  displayOrder   Int             @default(0)
+  runtimeMinutes Int             @default(150)
+  archivedAt     DateTime?
+  createdAt      DateTime        @default(now())
   updatedAt    DateTime    @updatedAt
 
   screenings     Screening[]
@@ -116,7 +138,9 @@ model Screening {
   auditoriumId     String
   screeningDate    String          // YYYY-MM-DD
   showtime         String          // HH:mm
+  endTime          String          @default("20:30") // HH:mm
   language         String
+  format           String          @default("IMAX / Laser")
   isDemo           Boolean         @default(true)
   pricingPaiseJson Json
   status           String          @default("ACTIVE")
@@ -219,8 +243,11 @@ model Ticket {
   verificationToken String      @unique
   seatCode          String
   category          String
+  status            TicketStatus @default(VALID)
   checkedInAt       DateTime?
-  createdAt         DateTime    @default(now())
+  checkedInByUserId String?
+  cancelledAt       DateTime?
+  createdAt         DateTime     @default(now())
 
   booking           Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   bookingItem       BookingItem @relation(fields: [bookingItemId], references: [id], onDelete: Cascade)
@@ -232,6 +259,11 @@ model AuditLog {
   id             String   @id @default(cuid())
   eventType      String
   actorSessionId String?
+  actorUserId    String?
+  actorRole      String?
+  targetType     String?
+  targetId       String?
+  ipAddress      String?
   screeningId    String?
   bookingId      String?
   seatIds        String[]
@@ -239,6 +271,7 @@ model AuditLog {
   createdAt      DateTime @default(now())
 
   @@index([eventType, createdAt])
+  @@index([actorUserId, createdAt])
   @@index([screeningId])
 }
 
@@ -250,6 +283,11 @@ model User {
   passwordHash       String?
   phone              String?
   googleId           String?                 @unique
+  role               UserRole                @default(CUSTOMER)
+  status             AccountStatus           @default(ACTIVE)
+  mfaEnabled         Boolean                 @default(false)
+  mfaSecretEnc       String?
+  mfaVerifiedAt      DateTime?
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 
@@ -268,6 +306,7 @@ model UserSession {
   sessionTokenHash String   @unique
   userAgent        String?
   ipAddress        String?
+  mfaVerified      Boolean  @default(false)
   expiresAt        DateTime
   lastSeenAt       DateTime @default(now())
   createdAt        DateTime @default(now())
@@ -330,4 +369,18 @@ model NotificationPreference {
   updatedAt            DateTime @updatedAt
 
   user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CinemaSettings {
+  id                  String   @id @default("default")
+  cinemaName          String   @default("CineVerse Grand")
+  contactEmail        String   @default("concierge@cineverse.demo")
+  contactPhone        String   @default("+91 22 4000 1900")
+  timezone            String   @default("Asia/Kolkata")
+  holdDurationMinutes Int      @default(5)
+  demoFeePaise        Int      @default(2900)
+  maxSeatsPerBooking  Int      @default(10)
+  cancellationPolicy  String   @default("Demo reservations may be cancelled by authorized staff or managers prior to screening start.")
+  updatedByUserId     String?
+  updatedAt           DateTime @updatedAt
 }

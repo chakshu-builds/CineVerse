@@ -131,7 +131,7 @@ test.describe("CineVerse Phase 3 Auth, Guest Association & Dashboard Suite", () 
     jarA = extractCookies(regRes, jarA);
     assert.ok(jarA.cv_auth_session, "Auth session cookie must be set");
 
-    // 3. Duplicate registration is rejected with enumeration-safe 409
+    // 3. Duplicate registration returns enumeration-safe 202 without issuing a session cookie
     const dupRes = await fetch(`${BASE_URL}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -141,7 +141,9 @@ test.describe("CineVerse Phase 3 Auth, Guest Association & Dashboard Suite", () 
         password: pass1,
       }),
     });
-    assert.equal(dupRes.status, 409);
+    assert.equal(dupRes.status, 202);
+    const dupCookies = extractCookies(dupRes);
+    assert.equal(dupCookies.cv_auth_session, undefined);
 
     // 4. Register User B -> must NOT see User A's booking (403 on direct access)
     const regB = await fetch(`${BASE_URL}/api/auth/register`, {

@@ -31,6 +31,15 @@ export function getDemoFeePaise(): number {
   return Math.max(0, Number.isFinite(fee) ? Math.round(fee) : 2900);
 }
 
+async function getLiveCinemaSettings(tx: Prisma.TransactionClient) {
+  const s = await tx.cinemaSettings.findUnique({ where: { id: "default" } });
+  return {
+    holdMs: s ? s.holdDurationMinutes * 60 * 1000 : getHoldDurationMs(),
+    feePaise: s ? s.demoFeePaise : getDemoFeePaise(),
+    maxSeats: s ? s.maxSeatsPerBooking : 10,
+  };
+}
+
 async function runAtomicTx<T>(
   client: PrismaClient,
   fn: (tx: Prisma.TransactionClient) => Promise<T>
@@ -188,8 +197,6 @@ export async function acquireSeatHolds(
     );
   }
 
-  const holdMs = params.holdDurationMs ?? getHoldDurationMs();
-
   return runAtomicTx(client, async (tx) => {
     const now = new Date();
     await releaseExpiredHolds(tx, params.screeningId, now);
@@ -233,7 +240,9 @@ export async function acquireSeatHolds(
       );
     }
 
-    const expiresAt = new Date(now.getTime() + holdMs);
+    const liveSettings = await getLiveCinemaSettings(tx);
+    const effectiveHoldMs = params.holdDurationMs ?? liveSettings.holdMs;
+    const expiresAt = new Date(now.getTime() + effectiveHoldMs);
 
     for (const ss of screeningSeats) {
       if (ss.activeHold && ss.activeHold.guestSessionId === params.guestSessionId) {
@@ -442,9 +451,9 @@ export async function confirmBooking(
       }
     }
 
-    // Authoritative server-side pricing in integer paise
+    const liveSettings = await getLiveCinemaSettings(tx);
     const subtotalPaise = screeningSeats.reduce((sum, ss) => sum + ss.pricePaise, 0);
-    const feePaise = getDemoFeePaise();
+    const feePaise = liveSettings.feePaise;
     const totalPaise = subtotalPaise + feePaise;
 
     const bookingRef = `CV-DEMO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -552,7 +561,11 @@ export async function verifyTicketByToken(
     },
   });
 
-  if (!ticket || ticket.booking.status !== "CONFIRMED") {
+  if (
+    !ticket ||
+    ticket.booking.status !== "CONFIRMED" ||
+    ticket.status === "CANCELLED"
+  ) {
     return { valid: false as const };
   }
 

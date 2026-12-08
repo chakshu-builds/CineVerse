@@ -22,8 +22,17 @@ export async function GET(req: NextRequest) {
   const expectedState = verifySignedCookieValue(
     req.cookies.get("cv_oauth_state")?.value
   );
+  const codeVerifier = verifySignedCookieValue(
+    req.cookies.get("cv_oauth_pkce")?.value
+  );
 
-  if (!code || !state || !expectedState || state !== expectedState) {
+  if (
+    !code ||
+    !state ||
+    !expectedState ||
+    !codeVerifier ||
+    state !== expectedState
+  ) {
     return NextResponse.redirect(new URL("/login?error=oauth_state", req.url));
   }
 
@@ -36,6 +45,7 @@ export async function GET(req: NextRequest) {
         client_id: process.env.GOOGLE_CLIENT_ID!,
         client_secret: process.env.GOOGLE_CLIENT_SECRET!,
         redirect_uri: process.env.GOOGLE_REDIRECT_URI!,
+        code_verifier: codeVerifier,
         grant_type: "authorization_code",
       }),
     });
@@ -64,8 +74,8 @@ export async function GET(req: NextRequest) {
       email_verified?: boolean;
       name?: string;
     };
-    if (!profile.sub || !profile.email) {
-      return NextResponse.redirect(new URL("/login?error=oauth_profile", req.url));
+    if (!profile.sub || !profile.email || profile.email_verified !== true) {
+      return NextResponse.redirect(new URL("/login?error=oauth_unverified", req.url));
     }
 
     const email = profile.email.toLowerCase();
@@ -119,11 +129,16 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    if (user.status === "SUSPENDED") {
+      return NextResponse.redirect(new URL("/login?error=suspended", req.url));
+    }
+
     const { rawToken } = await createUserSession(user.id, req);
     await associateGuestSessionWithUser(req, user.id);
 
     const res = NextResponse.redirect(new URL("/dashboard", req.url));
     res.cookies.delete("cv_oauth_state");
+    res.cookies.delete("cv_oauth_pkce");
     attachAuthCookie(res, rawToken);
     return res;
   } catch {
