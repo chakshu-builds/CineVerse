@@ -1,6 +1,5 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
-import { VerificationTokenType } from "@prisma/client";
 import { prisma } from "./prisma";
 import {
   generateOpaqueToken,
@@ -114,18 +113,6 @@ export async function rotateUserSession(
   return rawToken;
 }
 
-export async function revokeOtherUserSessions(
-  userId: string,
-  keepSessionId?: string
-): Promise<void> {
-  await prisma.userSession.deleteMany({
-    where: {
-      userId,
-      ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
-    },
-  });
-}
-
 export function attachAuthCookie(res: NextResponse, rawToken: string): void {
   res.cookies.set(AUTH_SESSION_COOKIE, signCookieValue(rawToken), {
     httpOnly: true,
@@ -143,63 +130,6 @@ export function clearAuthCookie(res: NextResponse): void {
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 0,
-  });
-}
-
-export async function createVerificationToken(
-  userId: string,
-  type: VerificationTokenType,
-  ttlMs: number
-): Promise<string> {
-  const rawToken = generateOpaqueToken(32);
-  const tokenHash = hashToken(rawToken);
-  const expiresAt = new Date(Date.now() + ttlMs);
-
-  await prisma.$transaction(async (tx) => {
-    await tx.verificationToken.updateMany({
-      where: { userId, type, usedAt: null },
-      data: { usedAt: new Date() },
-    });
-    await tx.verificationToken.create({
-      data: {
-        userId,
-        tokenHash,
-        type,
-        expiresAt,
-      },
-    });
-  });
-
-  return rawToken;
-}
-
-export async function consumeVerificationToken(
-  rawToken: string,
-  type: VerificationTokenType
-): Promise<{ userId: string } | null> {
-  const tokenHash = hashToken(rawToken);
-  const now = new Date();
-
-  return prisma.$transaction(async (tx) => {
-    const record = await tx.verificationToken.findUnique({
-      where: { tokenHash },
-    });
-    if (
-      !record ||
-      record.type !== type ||
-      record.usedAt !== null ||
-      record.expiresAt <= now
-    ) {
-      return null;
-    }
-
-    const updated = await tx.verificationToken.updateMany({
-      where: { id: record.id, usedAt: null },
-      data: { usedAt: now },
-    });
-    if (updated.count === 0) return null;
-
-    return { userId: record.userId };
   });
 }
 
