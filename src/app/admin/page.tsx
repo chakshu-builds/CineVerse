@@ -43,6 +43,10 @@ interface AdminAuthState {
 export default function AdminWorkspacePage() {
   const router = useRouter();
   const [authState, setAuthState] = useState<AdminAuthState | null>(null);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<AdminModule>("overview");
@@ -104,21 +108,26 @@ export default function AdminWorkspacePage() {
     try {
       const res = await fetch("/api/admin/mfa");
       if (res.status === 401) {
-        router.replace("/login?redirect=/admin");
+        setNeedsLogin(true);
+        setAuthState(null);
+        setLoading(false);
         return;
       }
       if (res.status === 403) {
         const json = await res.json();
         setAuthError(json.error ?? "Administrative permissions required.");
+        setNeedsLogin(false);
         setLoading(false);
         return;
       }
       const json = (await res.json()) as AdminAuthState;
+      setNeedsLogin(false);
+      setAuthError(null);
       setAuthState(json);
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     checkAdminAuth();
@@ -246,12 +255,89 @@ export default function AdminWorkspacePage() {
     router.push("/");
   };
 
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginSubmitting(true);
+    setAuthError(null);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        setAuthError(j.error ?? "Invalid administrator credentials.");
+        setLoginSubmitting(false);
+        return;
+      }
+      await checkAdminAuth();
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#0D090B] text-[#C9B9BE]">
         <p className="text-xs tracking-[0.2em] uppercase">
           Verifying Administrator Access...
         </p>
+      </main>
+    );
+  }
+
+  if (needsLogin) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#0D090B] px-5 text-[#F7F3EE]">
+        <form
+          onSubmit={handleAdminLogin}
+          className="w-full max-w-md space-y-4 rounded-lg border border-[#F7F3EE]/12 bg-[#120B0E] p-7"
+        >
+          <p className="text-[11px] font-semibold tracking-[0.2em] text-[#C87890] uppercase">
+            CineVerse Operations
+          </p>
+          <h1
+            className="text-3xl font-semibold"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Administrator Sign In
+          </h1>
+          <div>
+            <label className="block text-[10px] tracking-[0.14em] text-[#C9B9BE] uppercase">
+              Email Address
+            </label>
+            <input
+              id="admin-login-email"
+              type="email"
+              required
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+              className="mt-1.5 w-full rounded border border-[#F7F3EE]/15 bg-[#0D090B] px-3.5 py-2.5 text-sm text-[#F7F3EE] focus:border-[#72132F] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] tracking-[0.14em] text-[#C9B9BE] uppercase">
+              Password
+            </label>
+            <input
+              id="admin-login-password"
+              type="password"
+              required
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              className="mt-1.5 w-full rounded border border-[#F7F3EE]/15 bg-[#0D090B] px-3.5 py-2.5 text-sm text-[#F7F3EE] focus:border-[#72132F] focus:outline-none"
+            />
+          </div>
+          {authError && <p className="text-xs text-[#C87890]">{authError}</p>}
+          <button
+            type="submit"
+            disabled={loginSubmitting}
+            className="w-full cursor-pointer rounded bg-[#72132F] py-3 text-xs font-semibold tracking-[0.16em] uppercase hover:bg-[#8C193B] disabled:opacity-60"
+          >
+            {loginSubmitting ? "Signing In..." : "Sign In"}
+          </button>
+        </form>
       </main>
     );
   }
@@ -269,10 +355,10 @@ export default function AdminWorkspacePage() {
           {authError ?? "Forbidden"}
         </h1>
         <Link
-          href="/dashboard"
+          href="/"
           className="mt-6 rounded bg-[#72132F] px-5 py-2.5 text-xs font-semibold tracking-[0.14em] uppercase"
         >
-          Return to Dashboard
+          Return to Theatre
         </Link>
       </main>
     );
@@ -427,12 +513,6 @@ export default function AdminWorkspacePage() {
             </div>
 
             <div className="flex items-center gap-3">
-              <Link
-                href="/dashboard"
-                className="rounded border border-[#F7F3EE]/15 px-3 py-1.5 text-[11px] font-medium tracking-[0.1em] text-[#C9B9BE] uppercase hover:text-[#F7F3EE]"
-              >
-                User View
-              </Link>
               <button
                 type="button"
                 onClick={handleLogout}

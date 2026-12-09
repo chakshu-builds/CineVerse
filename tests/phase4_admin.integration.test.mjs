@@ -131,7 +131,7 @@ test.describe("CineVerse Phase 4 Admin RBAC, Operations & Security Suite", () =>
       assert.equal(r.status, 403, `Expected 403 for CUSTOMER on ${url}`);
     }
 
-    // Privilege escalation attempt via registration payload
+    // Public customer registration route is removed (404)
     const escRes = await fetch(`${BASE_URL}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -142,7 +142,7 @@ test.describe("CineVerse Phase 4 Admin RBAC, Operations & Security Suite", () =>
         role: "SUPER_ADMIN",
       }),
     });
-    assert.equal(escRes.status, 400);
+    assert.equal(escRes.status, 404);
   });
 
   test("2. Enforces STAFF vs MANAGER vs SUPER_ADMIN permission boundaries", async () => {
@@ -351,6 +351,7 @@ test.describe("CineVerse Phase 4 Admin RBAC, Operations & Security Suite", () =>
         seatIds: [seat2.seatId],
         customerName: "=CMD|'/C calc'!A0",
         customerEmail: custEmail,
+        customerPhone: "+919876543210",
         guestCount: 1,
         idempotencyKey: `idem-p4-${suffix}`,
       }),

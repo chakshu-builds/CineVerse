@@ -27,15 +27,15 @@ export function getHoldDurationMs(): number {
 }
 
 export function getDemoFeePaise(): number {
-  const fee = Number(process.env.CINEVERSE_DEMO_FEE_PAISE ?? "2900");
-  return Math.max(0, Number.isFinite(fee) ? Math.round(fee) : 2900);
+  const fee = Number(process.env.CINEVERSE_DEMO_FEE_PAISE ?? "0");
+  return Math.max(0, Number.isFinite(fee) ? Math.round(fee) : 0);
 }
 
 async function getLiveCinemaSettings(tx: Prisma.TransactionClient) {
   const s = await tx.cinemaSettings.findUnique({ where: { id: "default" } });
   return {
     holdMs: s ? s.holdDurationMinutes * 60 * 1000 : getHoldDurationMs(),
-    feePaise: s ? s.demoFeePaise : getDemoFeePaise(),
+    feePaise: 0,
     maxSeats: s ? s.maxSeatsPerBooking : 10,
   };
 }

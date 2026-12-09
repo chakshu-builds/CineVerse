@@ -74,7 +74,7 @@ const MOVIES = [
     backdropSrc: "/videos/doomsday-fallback.webp",
     cardSrc: "/videos/doomsday-fallback.webp",
     hlsStreamSrc: "/streams/doomsday/master.m3u8",
-    languages: ["English (IMAX)", "Hindi"],
+    languages: ["English", "Hindi"],
   },
   {
     id: "ramayana",
@@ -129,17 +129,17 @@ export async function runSeed(client = prisma) {
   const auditorium = await client.auditorium.upsert({
     where: { id: "cineverse-grand" },
     update: {
-      name: "CineVerse Grand · PVR IMAX",
-      chain: "PVR IMAX",
-      experience: "IMAX Laser · Royal Sofa",
+      name: "CineVerse Grand",
+      chain: "CineVerse",
+      experience: "IMAX / Laser",
       totalSeats: 250,
     },
     create: {
       id: "cineverse-grand",
       slug: "cineverse-grand",
-      name: "CineVerse Grand · PVR IMAX",
-      chain: "PVR IMAX",
-      experience: "IMAX Laser · Royal Sofa",
+      name: "CineVerse Grand",
+      chain: "CineVerse",
+      experience: "IMAX / Laser",
       totalSeats: 250,
     },
   });

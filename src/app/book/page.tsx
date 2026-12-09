@@ -13,6 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   Calendar,
   Check,
+  Download,
   Eye,
   LayoutGrid,
   MapPin,
@@ -21,13 +22,13 @@ import {
   Minus,
   X,
 } from "lucide-react";
+import QRCode from "qrcode";
+import { downloadDigitalTicketPdf } from "@/lib/client/ticketPdf";
 import { FEATURED_MOVIES, FeaturedMovie } from "@/data/featuredMovies";
 import {
   DemoBookingRecord,
   EnrichedSeat,
-  MOVIE_LANGUAGES,
   RawSeatRecord,
-  SCREENING_DATES,
   SCREENING_TIMES,
   enrichSeat,
   getBaselineBookedSeatIds,
@@ -45,14 +46,6 @@ import type {
   LightingMode,
 } from "@/components/theatre/AuditoriumScene";
 import { AccessibleSeatMap } from "@/components/theatre/AccessibleSeatMap";
-
-const THEATRE_OPTIONS = [
-  "PVR IMAX",
-  "PVR 4DX",
-  "Cinépolis VIP",
-  "INOX Insignia",
-  "Miraj Luxe",
-] as const;
 
 const AuditoriumScene = dynamic(
   () =>
@@ -99,7 +92,6 @@ function BookExperienceInner() {
   const searchParams = useSearchParams();
   const movieParam = searchParams.get("movie") ?? "king";
   const screeningIdParam = searchParams.get("screeningId") ?? "";
-  const guestsParam = Number(searchParams.get("guests") ?? "2");
 
   const selectedMovie: FeaturedMovie = useMemo(() => {
     return (
@@ -122,7 +114,7 @@ function BookExperienceInner() {
   const [webglFailed, setWebglFailed] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
 
-  // Screening state (with real calendar date & showtime selection)
+  // Screening state (with calendar date, showtime, auditorium & language connected to backend)
   const todayIso = useMemo(() => {
     const now = new Date();
     const y = now.getFullYear();
@@ -132,8 +124,20 @@ function BookExperienceInner() {
   }, []);
   const [dateId, setDateId] = useState<string>(todayIso);
   const [showtime, setShowtime] = useState<string>(SCREENING_TIMES[1]);
-  const [theatre, setTheatre] = useState<string>(THEATRE_OPTIONS[0]);
-  const language = (MOVIE_LANGUAGES[selectedMovie.id] ?? ["Hindi"])[0];
+  const [language, setLanguage] = useState<string>("English");
+  const [theatre, setTheatre] = useState<string>("CineVerse Grand");
+  const [format, setFormat] = useState<string>("IMAX / Laser");
+  const [availableScreenings, setAvailableScreenings] = useState<
+    Array<{
+      id: string;
+      screeningDate: string;
+      showtime: string;
+      language: string;
+      auditoriumName: string;
+      format?: string;
+    }>
+  >([]);
+  const [screeningUnavailable, setScreeningUnavailable] = useState(false);
 
   const calendarDays = useMemo(() => {
     const base = new Date(`${todayIso}T12:00:00`);
@@ -145,16 +149,18 @@ function BookExperienceInner() {
       const d = String(dt.getDate()).padStart(2, "0");
       return {
         iso: `${y}-${m}-${d}`,
-        dayShort: idx === 0 ? "Today" : new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(dt),
+        dayShort:
+          idx === 0
+            ? "Today"
+            : new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(dt),
         dateNum: d,
-        monthShort: new Intl.DateTimeFormat("en-US", { month: "short" }).format(dt),
       };
     });
   }, [todayIso]);
 
   // Selection, backend holds & authoritative availability
   const [resolvedScreeningId, setResolvedScreeningId] = useState<string>("");
-  const activeScreeningId = screeningIdParam || resolvedScreeningId;
+  const activeScreeningId = resolvedScreeningId || screeningIdParam;
   const [serverBookedIds, setServerBookedIds] = useState<Set<string> | null>(null);
   const [serverHeldIds, setServerHeldIds] = useState<Set<string> | null>(null);
   const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
@@ -173,29 +179,100 @@ function BookExperienceInner() {
     return () => window.clearInterval(t);
   }, []);
 
-  // Resolve screeningId if not passed in URL, or when date/showtime changes
+  // Load active backend screenings for selectedMovie and resolve matching slot
   useEffect(() => {
-    if (screeningIdParam) return;
     let cancelled = false;
     fetch(`/api/screenings?movieId=${encodeURIComponent(selectedMovie.id)}`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (cancelled) return;
-        const list = (d.screenings ?? []) as Array<{
+        const list = (d?.screenings ?? []) as Array<{
           id: string;
           screeningDate: string;
           showtime: string;
+          language: string;
+          auditoriumName: string;
+          format?: string;
         }>;
-        const match =
-          list.find((s) => s.screeningDate === dateId && s.showtime === showtime) ??
-          list[0];
-        if (match) setResolvedScreeningId(match.id);
+        setAvailableScreenings(list);
+        if (list.length === 0) {
+          setResolvedScreeningId("");
+          setScreeningUnavailable(true);
+          return;
+        }
+        setScreeningUnavailable(false);
+        const byParam = screeningIdParam
+          ? list.find((s) => s.id === screeningIdParam)
+          : undefined;
+        const initial = byParam ?? list[0];
+        setResolvedScreeningId(initial.id);
+        setDateId(initial.screeningDate);
+        setShowtime(initial.showtime);
+        setLanguage(initial.language);
+        setTheatre(initial.auditoriumName);
+        if (initial.format) setFormat(initial.format);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setScreeningUnavailable(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [screeningIdParam, selectedMovie.id, dateId, showtime]);
+  }, [screeningIdParam, selectedMovie.id]);
+
+  // Safely release holds on previous screening when switching date/showtime/theatre/language
+  const handleScreeningChange = useCallback(
+    async (next: {
+      dateId?: string;
+      showtime?: string;
+      language?: string;
+      theatre?: string;
+    }) => {
+      const targetDate = next.dateId ?? dateId;
+      const targetTime = next.showtime ?? showtime;
+      const targetLang = next.language ?? language;
+      const targetTheatre = next.theatre ?? theatre;
+
+      if (activeScreeningId && selectedSeatIds.length > 0) {
+        await fetch("/api/holds/release", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            screeningId: activeScreeningId,
+            seatIds: selectedSeatIds,
+          }),
+        }).catch(() => {});
+      }
+
+      setSelectedSeatIds([]);
+      setHoldExpiresAt(null);
+      setStatusMessage(null);
+      setDateId(targetDate);
+      setShowtime(targetTime);
+      setLanguage(targetLang);
+      setTheatre(targetTheatre);
+
+      const exact =
+        availableScreenings.find(
+          (s) =>
+            s.screeningDate === targetDate &&
+            s.showtime === targetTime &&
+            s.language === targetLang &&
+            s.auditoriumName === targetTheatre
+        ) ??
+        availableScreenings.find(
+          (s) => s.screeningDate === targetDate && s.showtime === targetTime
+        ) ??
+        availableScreenings.find((s) => s.screeningDate === targetDate) ??
+        availableScreenings[0];
+
+      if (exact) {
+        setResolvedScreeningId(exact.id);
+        if (exact.format) setFormat(exact.format);
+      }
+    },
+    [activeScreeningId, availableScreenings, dateId, language, selectedSeatIds, showtime, theatre]
+  );
 
   const syncServerSeats = useCallback(async (screeningId: string) => {
     if (!screeningId) return;
@@ -221,6 +298,8 @@ function BookExperienceInner() {
       setHoldExpiresAt(data.myHoldExpiresAt ?? null);
       if (data.screening?.screeningDate) setDateId(data.screening.screeningDate);
       if (data.screening?.showtime) setShowtime(data.screening.showtime);
+      if (data.screening?.language) setLanguage(data.screening.language);
+      if (data.screening?.auditoriumName) setTheatre(data.screening.auditoriumName);
     } catch {
       // Fallback gracefully if offline
     }
@@ -275,6 +354,31 @@ function BookExperienceInner() {
   const [bookingStep, setBookingStep] = useState<
     "select" | "summary" | "confirmed"
   >("select");
+  const [customerName, setCustomerName] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerMobile, setCustomerMobile] = useState("");
+  const [confirmSubmitting, setConfirmSubmitting] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `cv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
+  const [confirmedTicket, setConfirmedTicket] = useState<{
+    bookingRef: string;
+    movieTitle: string;
+    screeningDate: string;
+    showtime: string;
+    language: string;
+    auditoriumName: string;
+    guestCount: number;
+    totalPaise: number;
+    items: Array<{ seatCode: string; category: string }>;
+    qrDataUrl: string;
+    ticketCode: string;
+    emailStatus?: string;
+    customerEmail?: string;
+  } | null>(null);
   const [confirmedBooking, setConfirmedBooking] =
     useState<DemoBookingRecord | null>(null);
 
@@ -430,28 +534,111 @@ function BookExperienceInner() {
       setStatusMessage("Please select at least one available seat.");
       return;
     }
-    if (activeScreeningId) {
-      const params = new URLSearchParams({
-        screeningId: activeScreeningId,
-        seats: selectedSeatIds.join(","),
-        guests: String(Math.max(selectedSeatIds.length, guestsParam || 1)),
-      });
-      router.push(`/checkout?${params.toString()}`);
-      return;
-    }
+    setConfirmError(null);
+    setIdempotencyKey(
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `cv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    );
     saveActiveHolds(slotKey, selectedSeatIds);
     setBookingStep("summary");
   };
 
-  const handleConfirmDemoBooking = () => {
+  const handleConfirmDemoBooking = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     const check = validateAndComputeBookingTotal(
       selectedSeatIds,
       seatsById,
       bookedSeatIds
     );
     if (!check.valid) {
-      setStatusMessage("One or more selected seats are no longer available.");
-      setBookingStep("select");
+      setConfirmError("Selected seats are no longer available. Please re-select seats.");
+      return;
+    }
+
+    if (activeScreeningId) {
+      const cleanName = customerName.trim();
+      const cleanEmail = customerEmail.trim();
+      const mobileDigits = customerMobile.replace(/\D/g, "");
+      if (cleanName.length < 2) {
+        setConfirmError("Please enter your full name.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setConfirmError("Please enter a valid email address.");
+        return;
+      }
+      if (!/^[6-9]\d{9}$/.test(mobileDigits)) {
+        setConfirmError("Please enter a valid 10-digit Indian mobile number.");
+        return;
+      }
+
+      setConfirmSubmitting(true);
+      setConfirmError(null);
+      try {
+        const res = await fetch("/api/bookings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            screeningId: activeScreeningId,
+            seatIds: selectedSeatIds,
+            customerName: cleanName,
+            customerEmail: cleanEmail,
+            customerPhone: `+91${mobileDigits}`,
+            guestCount: Math.max(1, selectedSeatIds.length),
+            idempotencyKey,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setConfirmError(data.error || "Seat hold expired or unavailable. Please select seats again.");
+          setConfirmSubmitting(false);
+          return;
+        }
+        const b = data.booking;
+        if (data.accessToken && b?.bookingRef) {
+          try {
+            sessionStorage.setItem(
+              `cineverse_ticket_access_${b.bookingRef}`,
+              data.accessToken
+            );
+          } catch {
+            // Ignore storage errors
+          }
+        }
+        const firstTicket = b.tickets?.[0];
+        const verifyUrl = firstTicket?.verificationToken
+          ? `${window.location.origin}/api/tickets/verify?token=${firstTicket.verificationToken}`
+          : `${window.location.origin}/ticket/${b.bookingRef}`;
+        const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+          width: 220,
+          margin: 1,
+          color: { dark: "#0D090B", light: "#F7F3EE" },
+        });
+        setConfirmedTicket({
+          bookingRef: b.bookingRef,
+          movieTitle: b.movieTitle,
+          screeningDate: b.screeningDate,
+          showtime: b.showtime,
+          language: b.language,
+          auditoriumName: b.auditoriumName,
+          guestCount: b.guestCount,
+          totalPaise: b.totalPaise,
+          items: b.items,
+          qrDataUrl,
+          ticketCode: firstTicket?.ticketCode ?? b.bookingRef,
+          emailStatus: data.emailDelivery?.status,
+          customerEmail: b.customerEmail,
+        });
+        setSelectedSeatIds([]);
+        setHoldExpiresAt(null);
+        void syncServerSeats(activeScreeningId);
+        setBookingStep("confirmed");
+      } catch {
+        setConfirmError("Network error while confirming reservation.");
+      } finally {
+        setConfirmSubmitting(false);
+      }
       return;
     }
 
@@ -491,8 +678,6 @@ function BookExperienceInner() {
   }, []);
 
   const currentDateLabel = useMemo(() => {
-    const preset = SCREENING_DATES.find((d) => d.id === dateId);
-    if (preset) return preset.label;
     const parsed = new Date(`${dateId}T12:00:00`);
     if (Number.isNaN(parsed.getTime())) return dateId;
     return new Intl.DateTimeFormat("en-US", {
@@ -594,7 +779,8 @@ function BookExperienceInner() {
               {selectedMovie.title}
             </h1>
             <p className="truncate text-[10px] leading-tight text-[#B5A5AB] sm:text-[11px]">
-              {currentDateLabel} · {showtime} · {theatre}
+              {theatre}
+              {showtime ? ` · ${currentDateLabel} · ${showtime}` : ""}
               <span className="hidden text-[#B5A5AB]/75 md:inline"> · Demo screening</span>
             </p>
           </div>
@@ -651,6 +837,32 @@ function BookExperienceInner() {
 
       {/* Main Dedicated 3D Theatre & Controls Workspace */}
       <main className="relative flex-1 overflow-hidden">
+        {screeningUnavailable && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#0D090B]/90 p-6 text-center">
+            <div className="max-w-md rounded-xl border border-[#72132F]/60 bg-[#120B0E] p-7">
+              <p className="text-[11px] font-semibold tracking-[0.18em] text-[#C87890] uppercase">
+                Screening Unavailable
+              </p>
+              <h2
+                className="mt-2 text-2xl font-semibold text-[#F7F3EE]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                No active demo screening for {selectedMovie.title}
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-[#C9B9BE]">
+                Please return to the showcase and choose another featured film.
+              </p>
+              <button
+                type="button"
+                onClick={() => router.push("/")}
+                className="mt-5 cursor-pointer rounded-lg bg-[#72132F] px-5 py-2.5 text-xs font-semibold tracking-[0.14em] text-[#F7F3EE] uppercase hover:bg-[#8C193B]"
+              >
+                Return to Showcase
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Main 3D Auditorium (kept mounted to preserve WebGL & HLS) + Synchronized 2D Seat Map */}
         {assetsLoaded && !webglFailed && (
           <div className={viewMode === "3d" ? "h-full w-full" : "hidden"}>
@@ -757,346 +969,400 @@ function BookExperienceInner() {
         </div>
       )}
 
-      {/* Contextual Seat & Booking Card (Modern luxury floating panel) */}
-      {(activeInspectedSeat || bookingSummary.seats.length > 0) && bookingStep === "select" && (
+      {/* Original Contextual Seat & Booking Card inside 3D Theatre */}
+      {(activeInspectedSeat || bookingSummary.seats.length > 0 || confirmedTicket) && (
         <aside
           aria-label="Seat Information and Booking"
-          className="fixed right-4 bottom-5 z-20 w-[336px] rounded-2xl border border-[#F7F3EE]/12 bg-[#0D090B]/92 p-4 shadow-2xl backdrop-blur-xl sm:right-8 sm:p-5"
+          className="fixed right-4 bottom-5 z-20 max-h-[calc(100vh-110px)] w-[336px] overflow-y-auto rounded-2xl border border-[#F7F3EE]/12 bg-[#0D090B]/92 p-4 shadow-2xl backdrop-blur-xl sm:right-8 sm:p-5"
         >
-          {activeInspectedSeat && (
-            <>
-              <div className="flex items-start justify-between gap-3">
+          {confirmedTicket ? (
+            <div className="space-y-3.5">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="inline-block rounded-full bg-[#6F1230]/35 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.14em] text-[#C6A36B] uppercase">
-                    {activeInspectedSeat.categoryLabel}
-                  </span>
-                  <h2
-                    className="mt-1.5 text-2xl leading-none font-semibold tracking-[0.02em] text-[#F7F3EE]"
-                    style={{ fontFamily: "var(--font-display)" }}
-                  >
-                    Seat {activeInspectedSeat.displayCode}
-                  </h2>
-                  <p className="mt-1 text-[11px] text-[#B5A5AB]">
-                    Row {activeInspectedSeat.row} ·{" "}
-                    {activeInspectedSeat.deck === "balcony" ? "Balcony" : "Main Floor"}
-                    {activeInspectedSeat.sofaPairLabel
-                      ? ` · ${activeInspectedSeat.sofaPairLabel}`
-                      : ""}
-                  </p>
-                </div>
-                <span className="font-mono text-xl font-semibold text-[#F7F3EE]">
-                  ₹{activeInspectedSeat.price}
-                </span>
-              </div>
-
-              <div className="mt-3.5 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handlePreviewSeatView(activeInspectedSeat)}
-                  className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#F7F3EE]/18 bg-[#171114] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] transition-all hover:border-[#C6A36B]/60 hover:bg-[#C6A36B] hover:text-[#0B090A]"
-                >
-                  <Eye size={13} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Preview View</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    bookedSeatIds.has(activeInspectedSeat.id) ||
-                    heldSeatIds.has(activeInspectedSeat.id)
-                  }
-                  onClick={() => handleToggleSeat(activeInspectedSeat.id)}
-                  className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#72132F] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] transition-all hover:bg-[#8E1F42] disabled:cursor-not-allowed disabled:bg-[#241419] disabled:text-[#C9B9BE]/50"
-                >
-                  {bookedSeatIds.has(activeInspectedSeat.id) ? (
-                    <span>Booked</span>
-                  ) : selectedSeatIds.includes(activeInspectedSeat.id) ? (
-                    <>
-                      <Minus size={13} strokeWidth={2} aria-hidden="true" />
-                      <span>Remove</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check size={13} strokeWidth={2} aria-hidden="true" />
-                      <span>Select Seat</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </>
-          )}
-
-          {/* Modern 5-Day Calendar Strip + Full Date Picker + Showtime & Theatre */}
-          <div className="mt-4 space-y-3 border-t border-[#F7F3EE]/10 pt-3.5">
-            <div className="flex items-center gap-1.5">
-              <div className="grid flex-1 grid-cols-5 gap-1">
-                {calendarDays.map((day) => {
-                  const isActive = dateId === day.iso;
-                  return (
-                    <button
-                      key={day.iso}
-                      type="button"
-                      onClick={() => {
-                        setDateId(day.iso);
-                        setSelectedSeatIds([]);
-                        setStatusMessage(null);
-                      }}
-                      className={`flex cursor-pointer flex-col items-center rounded-xl py-1.5 transition-all ${
-                        isActive
-                          ? "bg-[#72132F] text-[#F7F3EE] shadow-sm"
-                          : "bg-[#171114] text-[#B5A5AB] hover:bg-[#22191D] hover:text-[#F7F3EE]"
-                      }`}
-                    >
-                      <span className="text-[9px] font-medium uppercase opacity-80">
-                        {day.dayShort}
-                      </span>
-                      <span className="font-mono text-xs font-semibold">
-                        {day.dateNum}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label
-                className="relative flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#F7F3EE]/14 bg-[#171114] text-[#C6A36B] transition-colors hover:border-[#C6A36B]/50 hover:text-[#F7F3EE]"
-                title="Pick another date"
-              >
-                <Calendar size={14} strokeWidth={1.75} aria-hidden="true" />
-                <input
-                  id="seat-card-date"
-                  type="date"
-                  min={todayIso}
-                  value={dateId}
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    setDateId(e.target.value);
-                    setSelectedSeatIds([]);
-                    setStatusMessage(null);
-                  }}
-                  aria-label="Pick calendar date"
-                  className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:dark]"
-                />
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                {SCREENING_TIMES.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      setShowtime(t);
-                      setSelectedSeatIds([]);
-                      setStatusMessage(null);
-                    }}
-                    className={`cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-[10px] font-semibold transition-all ${
-                      showtime === t
-                        ? "bg-[#34101B] text-[#C87890] ring-1 ring-[#72132F]"
-                        : "bg-[#171114] text-[#B5A5AB] hover:text-[#F7F3EE]"
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-
-              <div className="relative flex min-w-0 flex-1 items-center">
-                <MapPin
-                  size={11}
-                  className="pointer-events-none absolute left-2 text-[#C6A36B]"
-                  aria-hidden="true"
-                />
-                <select
-                  aria-label="Select theatre"
-                  value={theatre}
-                  onChange={(e) => setTheatre(e.target.value)}
-                  className="w-full cursor-pointer truncate rounded-lg border border-[#F7F3EE]/14 bg-[#171114] py-1.5 pr-2 pl-6 text-[10px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
-                >
-                  {THEATRE_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Integrated Selected Seats, Total & Continue Booking / Pay Action */}
-          {bookingSummary.seats.length > 0 && (
-            <div className="mt-3.5 border-t border-[#F7F3EE]/10 pt-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[10px] tracking-[0.12em] text-[#B5A5AB] uppercase">
-                    Selected ({bookingSummary.seats.length})
-                    {holdExpiresAt &&
-                      (() => {
-                        const rem = Math.max(
-                          0,
-                          Math.floor((new Date(holdExpiresAt).getTime() - nowMs) / 1000)
-                        );
-                        if (rem <= 0) return null;
-                        const mm = String(Math.floor(rem / 60)).padStart(2, "0");
-                        const ss = String(rem % 60).padStart(2, "0");
-                        return (
-                          <span className="ml-2 font-mono text-[#C87890]">
-                            · Hold {mm}:{ss}
-                          </span>
-                        );
-                      })()}
-                  </p>
-                  <p className="truncate font-mono text-xs text-[#F7F3EE]">
-                    {bookingSummary.seats.map((s) => s.displayCode).join(", ")}
-                  </p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-[10px] tracking-[0.12em] text-[#B5A5AB] uppercase">
-                    Total (Demo)
-                  </p>
-                  <p className="font-mono text-lg font-semibold text-[#F7F3EE]">
-                    ₹{bookingSummary.total}
-                  </p>
-                </div>
-              </div>
-
-              {statusMessage && (
-                <p role="status" className="mt-1.5 text-[11px] text-[#C87890]">
-                  {statusMessage}
-                </p>
-              )}
-
-              <button
-                type="button"
-                disabled={!bookingSummary.valid}
-                onClick={handleContinueBooking}
-                className="mt-3 w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#72132F] to-[#8E1F42] px-4 py-3 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase shadow-lg transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:bg-[#241419] disabled:text-[#C9B9BE]/40"
-              >
-                Continue Booking · ₹{bookingSummary.total}
-              </button>
-            </div>
-          )}
-        </aside>
-      )}
-
-      {/* Booking Summary & Demo Confirmation Modal */}
-      {bookingStep !== "select" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Demo Booking Summary"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D090B]/88 p-4 backdrop-blur-md"
-        >
-          <div className="w-full max-w-lg rounded-lg border border-[#350B1B] bg-[#0D090B] p-6 sm:p-8">
-            {bookingStep === "summary" ? (
-              <>
-                <p className="text-[10px] font-semibold tracking-[0.2em] text-[#E295AD] uppercase">
-                  Demo Booking Summary · 5-Min Seat Hold Active
-                </p>
-                <h2
-                  className="mt-1 text-2xl font-semibold text-[#F7F3EE] uppercase"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  {selectedMovie.title}
-                </h2>
-                <p className="mt-1 text-xs text-[#C9B9BE]">
-                  {currentDateLabel} · {showtime} · {theatre} · {language}
-                </p>
-
-                <div className="my-5 space-y-2 border-y border-[#350B1B] py-4">
-                  {bookingSummary.seats.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex items-center justify-between text-xs"
-                    >
-                      <span className="text-[#F7F3EE]">
-                        <span className="font-mono font-semibold">{s.displayCode}</span>{" "}
-                        · {s.categoryLabel}
-                        {s.sofaPairLabel ? ` (${s.sofaPairLabel})` : ""}
-                      </span>
-                      <span className="font-mono text-[#C9B9BE]">₹{s.price}</span>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between pt-2 text-sm font-semibold text-[#F7F3EE]">
-                    <span>Demo Total</span>
-                    <span className="font-mono">₹{bookingSummary.total}</span>
-                  </div>
-                </div>
-
-                <p className="text-[11px] leading-relaxed text-[#C9B9BE]">
-                  Demo reservations are stored locally in your browser to test the
-                  booking journey. No real tickets or payment charges are processed.
-                </p>
-
-                <div className="mt-6 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setBookingStep("select")}
-                    className="cursor-pointer rounded border border-[#F7F3EE]/25 px-4 py-2 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase hover:bg-[#F7F3EE]/10"
-                  >
-                    Back to Seats
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmDemoBooking}
-                    className="cursor-pointer rounded bg-[#72132F] px-5 py-2 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase hover:bg-[#8C193B]"
-                  >
-                    Confirm Demo Booking
-                  </button>
-                </div>
-              </>
-            ) : (
-              confirmedBooking && (
-                <>
-                  <p className="text-[10px] font-semibold tracking-[0.2em] text-[#E295AD] uppercase">
+                  <p className="text-[10px] font-semibold tracking-[0.16em] text-[#C87890] uppercase">
                     Demo Reservation Confirmed
                   </p>
                   <h2
-                    className="mt-1 text-3xl font-semibold text-[#F7F3EE] uppercase"
+                    className="mt-1 text-2xl font-semibold text-[#F7F3EE]"
                     style={{ fontFamily: "var(--font-display)" }}
                   >
-                    {confirmedBooking.movieTitle}
+                    {confirmedTicket.movieTitle}
                   </h2>
-                  <p className="mt-1 font-mono text-xs text-[#C9B9BE]">
-                    Ref: {confirmedBooking.bookingRef} ·{" "}
-                    {SCREENING_DATES.find((d) => d.id === confirmedBooking.dateId)
-                      ?.label ?? confirmedBooking.dateId}{" "}
-                    · {confirmedBooking.showtime} · {confirmedBooking.language}
+                  <p className="font-mono text-[11px] text-[#B5A5AB]">
+                    {confirmedTicket.bookingRef} · {confirmedTicket.ticketCode}
                   </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmedTicket(null)}
+                  aria-label="Close ticket"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#F7F3EE]/18 text-[#B5A5AB] hover:text-[#F7F3EE]"
+                >
+                  <X size={13} />
+                </button>
+              </div>
 
-                  <div className="my-5 rounded bg-[#160D12] p-4">
-                    <p className="text-[10px] tracking-[0.14em] text-[#C9B9BE] uppercase">
-                      Reserved Demo Seats
-                    </p>
-                    <p className="mt-1 font-mono text-sm font-semibold text-[#F7F3EE]">
-                      {confirmedBooking.seatCodes.join(", ")}
-                    </p>
-                    <p className="mt-2 font-mono text-xs text-[#E295AD]">
-                      Demo Total: ₹{confirmedBooking.totalAmount} (Saved locally)
-                    </p>
+              <div className="flex items-center gap-3 rounded-xl border border-[#F7F3EE]/10 bg-[#171114] p-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={confirmedTicket.qrDataUrl}
+                  alt={`QR code for ${confirmedTicket.bookingRef}`}
+                  className="h-20 w-20 shrink-0 rounded bg-[#F7F3EE] p-1"
+                />
+                <div className="min-w-0 space-y-1 text-[11px]">
+                  <p className="font-mono font-semibold text-[#F7F3EE]">
+                    {confirmedTicket.items
+                      .map((i) => `${i.seatCode} (${i.category})`)
+                      .join(", ")}
+                  </p>
+                  <p className="text-[#B5A5AB]">
+                    Demo Total: ₹{Math.round(confirmedTicket.totalPaise / 100)}
+                  </p>
+                  <p className="text-[10px] text-[#B5A5AB]/80">
+                    {confirmedTicket.screeningDate} · {confirmedTicket.showtime} ·{" "}
+                    {confirmedTicket.language}
+                  </p>
+                  <p className="text-[10px] text-[#C87890]">
+                    {confirmedTicket.emailStatus === "SENT"
+                      ? `PDF emailed to ${confirmedTicket.customerEmail}`
+                      : "Demo pass ready · Download PDF below"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadDigitalTicketPdf(confirmedTicket)}
+                  className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#72132F] px-3 py-2.5 text-[11px] font-semibold tracking-[0.1em] text-[#F7F3EE] uppercase hover:bg-[#8E1F42]"
+                >
+                  <Download size={13} aria-hidden="true" />
+                  <span>Download Ticket</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmedTicket(null)}
+                  className="cursor-pointer rounded-xl border border-[#F7F3EE]/18 px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] hover:bg-[#F7F3EE]/10"
+                >
+                  Book More
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="mb-2 text-[10px] font-semibold tracking-[0.16em] text-[#C6A36B] uppercase">
+                {selectedMovie.title}
+              </p>
+
+              {activeInspectedSeat && (
+                <>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="inline-block rounded-full bg-[#6F1230]/35 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.14em] text-[#C6A36B] uppercase">
+                        {activeInspectedSeat.categoryLabel}
+                      </span>
+                      <h2
+                        className="mt-1.5 text-2xl leading-none font-semibold tracking-[0.02em] text-[#F7F3EE]"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        Seat {activeInspectedSeat.displayCode}
+                      </h2>
+                      <p className="mt-1 text-[11px] text-[#B5A5AB]">
+                        Row {activeInspectedSeat.row} ·{" "}
+                        {activeInspectedSeat.deck === "balcony" ? "Balcony" : "Main Floor"}
+                        {activeInspectedSeat.sofaPairLabel
+                          ? ` · ${activeInspectedSeat.sofaPairLabel}`
+                          : ""}
+                      </p>
+                    </div>
+                    <span className="font-mono text-xl font-semibold text-[#F7F3EE]">
+                      ₹{activeInspectedSeat.price}
+                    </span>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-end gap-3">
+                  <div className="mt-3.5 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setBookingStep("select")}
-                      className="cursor-pointer rounded border border-[#F7F3EE]/25 px-4 py-2 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase hover:bg-[#F7F3EE]/10"
+                      onClick={() => handlePreviewSeatView(activeInspectedSeat)}
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#F7F3EE]/18 bg-[#171114] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] transition-all hover:border-[#C6A36B]/60 hover:bg-[#C6A36B] hover:text-[#0B090A]"
                     >
-                      Book More Seats
+                      <Eye size={13} strokeWidth={1.8} aria-hidden="true" />
+                      <span>Preview View</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => router.push("/")}
-                      className="cursor-pointer rounded bg-[#72132F] px-5 py-2 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase hover:bg-[#8C193B]"
+                      disabled={
+                        bookedSeatIds.has(activeInspectedSeat.id) ||
+                        heldSeatIds.has(activeInspectedSeat.id)
+                      }
+                      onClick={() => handleToggleSeat(activeInspectedSeat.id)}
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#72132F] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] transition-all hover:bg-[#8E1F42] disabled:cursor-not-allowed disabled:bg-[#241419] disabled:text-[#C9B9BE]/50"
                     >
-                      Return Home
+                      {bookedSeatIds.has(activeInspectedSeat.id) ? (
+                        <span>Booked</span>
+                      ) : selectedSeatIds.includes(activeInspectedSeat.id) ? (
+                        <>
+                          <Minus size={13} strokeWidth={2} aria-hidden="true" />
+                          <span>Remove</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check size={13} strokeWidth={2} aria-hidden="true" />
+                          <span>Select Seat</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </>
-              )
-            )}
-          </div>
-        </div>
+              )}
+
+              {/* Restored Calendar Strip, Date Picker, Showtime, Cinema/Auditorium & Language */}
+              <div className="mt-4 space-y-2.5 border-t border-[#F7F3EE]/10 pt-3.5">
+                <div className="flex items-center gap-1.5">
+                  <div className="grid flex-1 grid-cols-5 gap-1">
+                    {calendarDays.map((day) => {
+                      const isActive = dateId === day.iso;
+                      return (
+                        <button
+                          key={day.iso}
+                          type="button"
+                          onClick={() => void handleScreeningChange({ dateId: day.iso })}
+                          className={`flex cursor-pointer flex-col items-center rounded-xl py-1.5 transition-all ${
+                            isActive
+                              ? "bg-[#72132F] text-[#F7F3EE] shadow-sm"
+                              : "bg-[#171114] text-[#B5A5AB] hover:bg-[#22191D] hover:text-[#F7F3EE]"
+                          }`}
+                        >
+                          <span className="text-[9px] font-medium uppercase opacity-80">
+                            {day.dayShort}
+                          </span>
+                          <span className="font-mono text-xs font-semibold">
+                            {day.dateNum}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <label
+                    className="relative flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#F7F3EE]/14 bg-[#171114] text-[#C6A36B] transition-colors hover:border-[#C6A36B]/50 hover:text-[#F7F3EE]"
+                    title="Pick another date"
+                  >
+                    <Calendar size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <input
+                      id="seat-card-date"
+                      type="date"
+                      min={todayIso}
+                      value={dateId}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void handleScreeningChange({ dateId: e.target.value });
+                        }
+                      }}
+                      aria-label="Pick calendar date"
+                      className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:dark]"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {SCREENING_TIMES.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => void handleScreeningChange({ showtime: t })}
+                      className={`flex-1 cursor-pointer rounded-lg px-2 py-1.5 font-mono text-[10px] font-semibold transition-all ${
+                        showtime === t
+                          ? "bg-[#34101B] text-[#C87890] ring-1 ring-[#72132F]"
+                          : "bg-[#171114] text-[#B5A5AB] hover:text-[#F7F3EE]"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="relative flex w-full items-center">
+                    <MapPin
+                      size={11}
+                      className="pointer-events-none absolute left-2.5 text-[#C6A36B]"
+                      aria-hidden="true"
+                    />
+                    <select
+                      aria-label="Select cinema auditorium"
+                      value={theatre}
+                      onChange={(e) =>
+                        void handleScreeningChange({ theatre: e.target.value })
+                      }
+                      className="w-full cursor-pointer rounded-lg border border-[#F7F3EE]/14 bg-[#171114] py-1.5 pr-3 pl-7 text-[11px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
+                    >
+                      {(() => {
+                        const seen = new Set<string>();
+                        const opts = availableScreenings.filter((s) => {
+                          const key = `${s.auditoriumName}|${s.format ?? format}`;
+                          if (seen.has(key)) return false;
+                          seen.add(key);
+                          return true;
+                        });
+                        if (opts.length === 0) {
+                          return (
+                            <option value={theatre}>
+                              {theatre} · {format}
+                            </option>
+                          );
+                        }
+                        return opts.map((s) => (
+                          <option key={s.auditoriumName} value={s.auditoriumName}>
+                            {s.auditoriumName} · {s.format ?? format}
+                          </option>
+                        ));
+                      })()}
+                    </select>
+                  </div>
+
+                  <select
+                    aria-label="Select language"
+                    value={language}
+                    onChange={(e) =>
+                      void handleScreeningChange({ language: e.target.value })
+                    }
+                    className="w-full cursor-pointer rounded-lg border border-[#F7F3EE]/14 bg-[#171114] px-2.5 py-1.5 text-[11px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
+                  >
+                    {Array.from(
+                      new Set(
+                        availableScreenings.length > 0
+                          ? availableScreenings.map((s) => s.language)
+                          : [language]
+                      )
+                    ).map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Integrated Selected Seats, Customer Name, Total & Book Now Action */}
+              {bookingSummary.seats.length > 0 && (
+                <form
+                  onSubmit={handleConfirmDemoBooking}
+                  className="mt-3.5 space-y-2.5 border-t border-[#F7F3EE]/10 pt-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] tracking-[0.12em] text-[#B5A5AB] uppercase">
+                        Selected ({bookingSummary.seats.length})
+                        {holdExpiresAt &&
+                          (() => {
+                            const rem = Math.max(
+                              0,
+                              Math.floor(
+                                (new Date(holdExpiresAt).getTime() - nowMs) / 1000
+                              )
+                            );
+                            if (rem <= 0) return null;
+                            const mm = String(Math.floor(rem / 60)).padStart(2, "0");
+                            const ss = String(rem % 60).padStart(2, "0");
+                            return (
+                              <span className="ml-2 font-mono text-[#C87890]">
+                                · Hold {mm}:{ss}
+                              </span>
+                            );
+                          })()}
+                      </p>
+                      <p className="truncate font-mono text-xs text-[#F7F3EE]">
+                        {bookingSummary.seats.map((s) => s.displayCode).join(", ")}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-[10px] tracking-[0.12em] text-[#B5A5AB] uppercase">
+                        Total (Demo)
+                      </p>
+                      <p className="font-mono text-lg font-semibold text-[#F7F3EE]">
+                        ₹{bookingSummary.total}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div>
+                      <label htmlFor="booking-customer-name" className="sr-only">
+                        Full Name
+                      </label>
+                      <input
+                        id="booking-customer-name"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={80}
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Full name"
+                        className="w-full rounded-lg border border-[#F7F3EE]/14 bg-[#171114] px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:border-[#72132F] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="booking-customer-email" className="sr-only">
+                        Email Address
+                      </label>
+                      <input
+                        id="booking-customer-email"
+                        type="email"
+                        required
+                        maxLength={120}
+                        value={customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        placeholder="Email address"
+                        className="w-full rounded-lg border border-[#F7F3EE]/14 bg-[#171114] px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:border-[#72132F] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center overflow-hidden rounded-lg border border-[#F7F3EE]/14 bg-[#171114] focus-within:border-[#72132F]">
+                      <span className="border-r border-[#F7F3EE]/10 px-2.5 py-2 font-mono text-xs text-[#C6A36B]">
+                        +91
+                      </span>
+                      <label htmlFor="booking-customer-phone" className="sr-only">
+                        Mobile Number
+                      </label>
+                      <input
+                        id="booking-customer-phone"
+                        type="tel"
+                        required
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={customerMobile}
+                        onChange={(e) =>
+                          setCustomerMobile(e.target.value.replace(/\D/g, "").slice(0, 10))
+                        }
+                        placeholder="10-digit mobile number"
+                        className="w-full bg-transparent px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {(statusMessage || confirmError) && (
+                    <p role="status" className="text-[11px] text-[#C87890]">
+                      {confirmError || statusMessage}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={!bookingSummary.valid || confirmSubmitting}
+                    className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#72132F] to-[#8E1F42] px-4 py-3 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase shadow-lg transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:bg-[#241419] disabled:text-[#C9B9BE]/40"
+                  >
+                    {confirmSubmitting
+                      ? "Confirming..."
+                      : `Book Now · ₹${bookingSummary.total}`}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </aside>
       )}
       </main>
     </div>

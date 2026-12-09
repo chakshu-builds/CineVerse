@@ -224,6 +224,7 @@ describe("CineVerse Phase 2 Transactional Booking & Security Suite", () => {
         seatIds: ["SEAT_ROYAL_R2_002", "SEAT_PRIME_F_004"],
         customerName: "Aarav Mehta",
         customerEmail: "aarav@example.com",
+        customerPhone: "+919876543210",
         guestCount: 2,
         totalPaise: 100,
         idempotencyKey: `tamper-${crypto.randomUUID()}`,
@@ -241,14 +242,17 @@ describe("CineVerse Phase 2 Transactional Booking & Security Suite", () => {
         seatIds: ["SEAT_ROYAL_R2_002", "SEAT_PRIME_F_004"],
         customerName: "Aarav Mehta",
         customerEmail: "aarav@example.com",
+        customerPhone: "+919876543210",
         guestCount: 2,
         idempotencyKey: idemKey,
       }),
     });
     assert.equal(confirmRes.status, 201);
     const confirmData = await confirmRes.json();
-    assert.equal(confirmData.booking.totalPaise, 79900 + 39900 + 2900);
+    assert.equal(confirmData.booking.totalPaise, 79900 + 39900);
+    assert.equal(confirmData.booking.feePaise, 0);
     assert.equal(confirmData.booking.tickets.length, 2);
+    assert.ok(confirmData.emailDelivery?.status);
 
     // Duplicate confirmation with same idempotencyKey returns replay (200)
     const replayRes = await fetch(`${BASE_URL}/api/bookings`, {
@@ -259,6 +263,7 @@ describe("CineVerse Phase 2 Transactional Booking & Security Suite", () => {
         seatIds: ["SEAT_ROYAL_R2_002", "SEAT_PRIME_F_004"],
         customerName: "Aarav Mehta",
         customerEmail: "aarav@example.com",
+        customerPhone: "+919876543210",
         guestCount: 2,
         idempotencyKey: idemKey,
       }),
@@ -267,6 +272,23 @@ describe("CineVerse Phase 2 Transactional Booking & Security Suite", () => {
     const replayData = await replayRes.json();
     assert.equal(replayData.idempotentReplay, true);
     assert.equal(replayData.booking.bookingRef, confirmData.booking.bookingRef);
+    assert.equal(replayData.emailDelivery?.status, "SKIPPED_DUPLICATE");
+
+    // Invalid phone format is rejected by server-side Zod validation (400)
+    const badPhoneRes = await fetch(`${BASE_URL}/api/bookings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: sessionACookie },
+      body: JSON.stringify({
+        screeningId: testScreeningId,
+        seatIds: ["SEAT_ROYAL_R2_002"],
+        customerName: "Bad Phone",
+        customerEmail: "bad@example.com",
+        customerPhone: "123",
+        guestCount: 1,
+        idempotencyKey: `idem-bad-${Date.now()}`,
+      }),
+    });
+    assert.equal(badPhoneRes.status, 400);
 
     // Double-booking prevention for Session B
     const dblRes = await fetch(`${BASE_URL}/api/holds`, {
@@ -317,6 +339,7 @@ describe("CineVerse Phase 2 Transactional Booking & Security Suite", () => {
         seatIds: ["SEAT_CLASSIC_A_006"],
         customerName: "Late User",
         customerEmail: "late@example.com",
+        customerPhone: "+919876543211",
         guestCount: 1,
         idempotencyKey: `exp-${crypto.randomUUID()}`,
       }),

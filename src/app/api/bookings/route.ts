@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import QRCode from "qrcode";
 import { BookingError, confirmBooking } from "@/lib/server/bookingService";
+import { sendBookingConfirmationEmail } from "@/lib/server/email";
 import { prisma } from "@/lib/server/prisma";
 import { checkRateLimit } from "@/lib/server/rateLimit";
 import { resolveUserSession } from "@/lib/server/auth";
@@ -12,13 +13,14 @@ const ConfirmBookingSchema = z
     screeningId: z.string().min(1).max(64),
     seatIds: z.array(z.string().min(1).max(64)).min(1).max(10),
     customerName: z.string().trim().min(2, "Full name is required").max(80),
-    customerEmail: z.string().trim().email("Valid email is required").max(120),
+    customerEmail: z.string().trim().email("Valid email address is required").max(120),
     customerPhone: z
       .string()
       .trim()
-      .regex(/^[+\d\s()-]{7,20}$/, "Invalid phone number")
-      .optional()
-      .or(z.literal("")),
+      .transform((v) => v.replace(/[\s()-]/g, ""))
+      .refine((v) => /^\+91[6-9]\d{9}$/.test(v) || /^\+\d{8,15}$/.test(v), {
+        message: "Valid mobile number with country code (e.g. +919876543210) is required",
+      }),
     guestCount: z.number().int().min(1).max(10),
     idempotencyKey: z.string().min(8).max(128),
   })
@@ -115,7 +117,7 @@ export async function POST(req: NextRequest) {
       userId: resolvedUser?.user.id ?? null,
       customerName: parsed.data.customerName,
       customerEmail: parsed.data.customerEmail,
-      customerPhone: parsed.data.customerPhone || null,
+      customerPhone: parsed.data.customerPhone,
       guestCount: parsed.data.guestCount,
       idempotencyKey: parsed.data.idempotencyKey,
     });
@@ -140,10 +142,44 @@ export async function POST(req: NextRequest) {
       })
     );
 
+    let emailDelivery: { status: string; error?: string } = {
+      status: "SKIPPED_DUPLICATE",
+    };
+
+    if (!result.idempotentReplay) {
+      const firstVerifyUrl = result.booking.tickets[0]
+        ? `${origin}/api/tickets/verify?token=${result.booking.tickets[0].verificationToken}`
+        : `${origin}/ticket/${result.booking.bookingRef}`;
+
+      const dispatch = await sendBookingConfirmationEmail({
+        bookingId: result.booking.id,
+        bookingRef: result.booking.bookingRef,
+        customerName: result.booking.customerName,
+        customerEmail: result.booking.customerEmail,
+        movieTitle: result.booking.screening.movie.title,
+        auditoriumName: result.booking.screening.auditorium.name,
+        screeningDate: result.booking.screening.screeningDate,
+        showtime: result.booking.screening.showtime,
+        language: result.booking.screening.language,
+        guestCount: result.booking.guestCount,
+        totalPaise: result.booking.totalPaise,
+        items: result.booking.items.map((i) => ({
+          seatCode: i.seatCode,
+          category: i.category,
+        })),
+        verificationUrl: firstVerifyUrl,
+      });
+      emailDelivery = {
+        status: dispatch.status,
+        ...(dispatch.error ? { error: dispatch.error } : {}),
+      };
+    }
+
     return NextResponse.json(
       {
         idempotentReplay: result.idempotentReplay,
         accessToken: result.rawAccessToken,
+        emailDelivery,
         booking: {
           bookingRef: result.booking.bookingRef,
           movieId: result.booking.screening.movieId,

@@ -80,6 +80,7 @@ export async function GET(req: NextRequest) {
         screeningDate: s.screeningDate,
         showtime: s.showtime,
         language: s.language,
+        format: s.format,
         isDemo: s.isDemo,
         pricingPaise: s.pricingPaiseJson,
       })),

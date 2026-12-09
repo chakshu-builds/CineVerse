@@ -15,7 +15,6 @@ import {
   FeaturedMovie,
   SELECTED_MOVIE_STORAGE_KEY,
 } from "@/data/featuredMovies";
-import { ScreeningSelectionModal } from "@/components/theatre/ScreeningSelectionModal";
 
 function destroyHlsInstance(instance: Hls | null) {
   if (!instance) return;
@@ -45,9 +44,6 @@ function getReducedMotionServerSnapshot() {
 export function FeaturedMovieHero() {
   const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
-  const [screeningModalMovie, setScreeningModalMovie] = useState<FeaturedMovie | null>(null);
-  const [authUser, setAuthUser] = useState<{ id: string; name: string } | null>(null);
-  const [watchlistMap, setWatchlistMap] = useState<Record<string, boolean>>({});
   const [activeNav, setActiveNav] = useState("Home");
   const [motionPaused, setMotionPaused] = useState(false);
   const [exploreOpen, setExploreOpen] = useState(false);
@@ -62,33 +58,6 @@ export function FeaturedMovieHero() {
     };
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!active) return;
-        if (d.authenticated && d.user) {
-          setAuthUser({ id: d.user.id, name: d.user.name });
-          fetch("/api/watchlist")
-            .then((wr) => (wr.ok ? wr.json() : null))
-            .then((wd) => {
-              if (!active || !wd?.items) return;
-              const next: Record<string, boolean> = {};
-              for (const item of wd.items as Array<{ movieId: string; notifyMe: boolean }>) {
-                next[item.movieId] = item.notifyMe;
-              }
-              setWatchlistMap(next);
-            })
-            .catch(() => {});
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
   }, []);
 
   const handleToggleFullscreen = useCallback(async () => {
@@ -523,7 +492,7 @@ export function FeaturedMovieHero() {
   };
 
   const handlePrimaryAction = () => {
-    setScreeningModalMovie(activeMovie);
+    router.push(`/book?movie=${encodeURIComponent(activeMovie.id)}`);
   };
 
   const showFallbackOnly = reducedMotion || autoplayFailed;
@@ -714,20 +683,6 @@ export function FeaturedMovieHero() {
             </svg>
             <span className="hidden sm:inline">Search</span>
           </button>
-          <button
-            type="button"
-            onClick={() => router.push(authUser ? "/dashboard" : "/login")}
-            aria-label="Profile"
-            className="flex cursor-pointer items-center gap-1.5 py-1 transition-colors hover:text-[#C9B9BE] focus:outline-none"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 20c1.8-3.8 5-5.5 8-5.5s6.2 1.7 8 5.5" />
-            </svg>
-            <span className="hidden sm:inline">
-              {authUser ? authUser.name.split(" ")[0] : "Profile"}
-            </span>
-          </button>
         </div>
       </header>
 
@@ -799,47 +754,6 @@ export function FeaturedMovieHero() {
                 <path d="M5 12h14" />
                 <path d="m12 5 7 7-7 7" />
               </svg>
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                if (!authUser) {
-                  router.push("/login?redirect=/");
-                  return;
-                }
-                const inWatchlist = activeMovie.id in watchlistMap;
-                if (inWatchlist) {
-                  const res = await fetch(
-                    `/api/watchlist?movieId=${encodeURIComponent(activeMovie.id)}`,
-                    { method: "DELETE" }
-                  );
-                  if (res.ok) {
-                    setWatchlistMap((prev) => {
-                      const next = { ...prev };
-                      delete next[activeMovie.id];
-                      return next;
-                    });
-                  }
-                } else {
-                  const res = await fetch("/api/watchlist", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ movieId: activeMovie.id, notifyMe: true }),
-                  });
-                  if (res.ok) {
-                    setWatchlistMap((prev) => ({ ...prev, [activeMovie.id]: true }));
-                  }
-                }
-              }}
-              aria-pressed={activeMovie.id in watchlistMap}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-5 py-3.5 text-xs font-semibold tracking-[0.14em] uppercase backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#F7F3EE] ${
-                activeMovie.id in watchlistMap
-                  ? "border-[#72132F] bg-[#350B1B]/80 text-[#F7F3EE]"
-                  : "border-[#F7F3EE]/35 bg-[#0D090B]/35 text-[#F7F3EE] hover:border-[#F7F3EE]"
-              }`}
-            >
-              <span>{activeMovie.id in watchlistMap ? "In Watchlist" : "Watchlist"}</span>
             </button>
           </div>
         </div>
@@ -984,12 +898,6 @@ export function FeaturedMovieHero() {
           </div>
         </div>
       )}
-
-      <ScreeningSelectionModal
-        key={screeningModalMovie?.id ?? "none"}
-        movie={screeningModalMovie}
-        onClose={() => setScreeningModalMovie(null)}
-      />
     </main>
   );
 }
