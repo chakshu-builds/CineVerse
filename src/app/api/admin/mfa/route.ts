@@ -10,7 +10,7 @@ import {
   verifyTotpCode,
 } from "@/lib/server/mfa";
 import { prisma } from "@/lib/server/prisma";
-import { checkRateLimit } from "@/lib/server/rateLimit";
+import { checkDistributedRateLimit, readJsonWithLimit } from "@/lib/server/rateLimit";
 import {
   getClientIp,
   recordAdminAudit,
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
     return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
   }
-  const rl = checkRateLimit(req, "admin:mfa", 20, 15 * 60_000);
+  const rl = await checkDistributedRateLimit(req, "admin:mfa", 20, 15 * 60_000);
   if (!rl.allowed) {
     return NextResponse.json({ error: "Too many MFA attempts." }, { status: 429 });
   }
@@ -53,7 +53,9 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const body = await req.json();
+    const bodyResult = await readJsonWithLimit(req, 16_384);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data;
     const parsed = MfaVerifySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid MFA request." }, { status: 400 });

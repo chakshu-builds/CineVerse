@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { acquireSeatHolds, BookingError } from "@/lib/server/bookingService";
-import { checkRateLimit } from "@/lib/server/rateLimit";
+import { checkDistributedRateLimit, readJsonWithLimit } from "@/lib/server/rateLimit";
 import {
   attachSessionCookie,
   getOrCreateGuestSession,
@@ -17,13 +17,15 @@ export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
     return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
   }
-  const rl = checkRateLimit(req, "holds:post", 45, 60_000);
+  const rl = await checkDistributedRateLimit(req, "holds:post", 45, 60_000);
   if (!rl.allowed) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 });
   }
 
   try {
-    const body = await req.json();
+    const bodyResult = await readJsonWithLimit(req, 16_384);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data;
     const parsed = HoldSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

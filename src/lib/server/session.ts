@@ -6,10 +6,14 @@ export const GUEST_SESSION_COOKIE = "cv_guest_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function getSessionSecret(): string {
-  return (
-    process.env.CINEVERSE_SESSION_SECRET ||
-    "cineverse-dev-fallback-secret-change-in-production"
-  );
+  const secret = process.env.CINEVERSE_SESSION_SECRET?.trim();
+  if (!secret) {
+    if (process.env.VERCEL === "1") {
+      throw new Error("CINEVERSE_SESSION_SECRET must be configured in Vercel production.");
+    }
+    return "cineverse-dev-fallback-secret-change-in-production";
+  }
+  return secret;
 }
 
 export function generateOpaqueToken(bytes = 32): string {

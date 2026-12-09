@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { BookingError, confirmBooking } from "@/lib/server/bookingService";
 import { dispatchBookingEmail } from "@/lib/server/emailOutbox";
 import { prisma } from "@/lib/server/prisma";
-import { checkRateLimit } from "@/lib/server/rateLimit";
+import { checkDistributedRateLimit, checkRateLimit, readJsonWithLimit } from "@/lib/server/rateLimit";
 import { resolveUserSession } from "@/lib/server/auth";
 import { resolveGuestSession, verifySameOrigin } from "@/lib/server/session";
 
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
   if (!verifySameOrigin(req)) {
     return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
   }
-  const rl = checkRateLimit(req, "bookings:post", 25, 60_000);
+  const rl = await checkDistributedRateLimit(req, "bookings:post", 25, 60_000);
   if (!rl.allowed) {
     return NextResponse.json({ error: "Too many requests." }, { status: 429 });
   }
@@ -101,7 +101,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const bodyResult = await readJsonWithLimit(req, 32_768);
+    if (!bodyResult.ok) return bodyResult.response;
+    const body = bodyResult.data;
     const parsed = ConfirmBookingSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

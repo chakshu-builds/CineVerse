@@ -1,25 +1,30 @@
+import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import QRCode from "qrcode";
 import { prisma } from "./prisma";
 
-// Sliding-window per-recipient email rate limit (max 5 emails / 15 min)
+// Distributed per-recipient email rate limit via PostgreSQL AuditLog (max 5 emails / 15 min)
 const EMAIL_RATE_WINDOW_MS = 15 * 60_000;
 const EMAIL_RATE_MAX = 5;
-const emailRateBuckets = new Map<string, number[]>();
 
-function checkEmailRecipientRateLimit(email: string): boolean {
-  const key = email.trim().toLowerCase();
-  const now = Date.now();
-  const recent = (emailRateBuckets.get(key) ?? []).filter(
-    (ts) => now - ts < EMAIL_RATE_WINDOW_MS
-  );
-  if (recent.length >= EMAIL_RATE_MAX) {
-    emailRateBuckets.set(key, recent);
-    return false;
+async function checkEmailRecipientRateLimit(email: string): Promise<boolean> {
+  const emailHash = crypto
+    .createHash("sha256")
+    .update(email.trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 16);
+  const eventType = `CONFIRMATION_EMAIL_RATE:${emailHash}`;
+  const windowStart = new Date(Date.now() - EMAIL_RATE_WINDOW_MS);
+  try {
+    const count = await prisma.auditLog.count({
+      where: { eventType, createdAt: { gte: windowStart } },
+    });
+    if (count >= EMAIL_RATE_MAX) return false;
+    await prisma.auditLog.create({ data: { eventType } });
+    return true;
+  } catch {
+    return true;
   }
-  recent.push(now);
-  emailRateBuckets.set(key, recent);
-  return true;
 }
 
 export interface ConfirmationEmailPayload {
@@ -181,7 +186,7 @@ export async function sendBookingConfirmationEmail(
     return { status: "SKIPPED_DUPLICATE" };
   }
 
-  if (!checkEmailRecipientRateLimit(payload.customerEmail)) {
+  if (!(await checkEmailRecipientRateLimit(payload.customerEmail))) {
     await prisma.auditLog
       .create({
         data: {
