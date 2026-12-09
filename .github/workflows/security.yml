@@ -9,18 +9,18 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/gitleaks/gitleaks:latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run Gitleaks secret scan across Git history
+        run: gitleaks git --verbose --redact .
 
   semgrep:
     runs-on: ubuntu-latest
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run Trivy filesystem vulnerability & misconfig scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@master
         with:
           scan-type: fs
           scan-ref: .
@@ -87,7 +87,7 @@ jobs:
       - run: npx prisma generate
       - run: npm run build
       - run: npx prisma migrate deploy && node prisma/seed.mjs
-      - name: Start local app for ZAP baseline scan
+      - name: Start local app and run OWASP ZAP Baseline Scan
         run: |
           nohup npx next start -p 3000 >/tmp/next.log 2>&1 &
           for i in $(seq 1 30); do
@@ -96,9 +96,12 @@ jobs:
             fi
             sleep 1
           done
-      - name: OWASP ZAP Baseline Scan
-        uses: zaproxy/action-baseline@v0.12.0
+          mkdir -p zap-report
+          chmod 777 zap-report
+          docker run --rm --network host -v "${PWD}/zap-report:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:3000 -r zap-baseline.html -I
+      - name: Upload OWASP ZAP Report
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          target: http://127.0.0.1:3000
-          fail_action: false
-          allow_issue_writing: false
+          name: owasp-zap-report
+          path: zap-report/zap-baseline.html
