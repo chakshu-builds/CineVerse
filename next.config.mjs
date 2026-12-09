@@ -15,6 +15,7 @@ const cspDirectives = [
 ].join("; ");
 
 const nextConfig = {
+  poweredByHeader: false,
   async headers() {
     const assetHeaders = ["theatre", "posters", "curtains", "backdrops", "videos", "Streams"].map(
       (directory) => ({
@@ -32,6 +33,7 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           {
             key: "Permissions-Policy",
             value: "camera=(self), microphone=(), geolocation=(), payment=()",
