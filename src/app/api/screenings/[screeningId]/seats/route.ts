@@ -16,7 +16,7 @@ export async function GET(
     const { screeningId } = await context.params;
     const { session, rawToken, isNew } = await getOrCreateGuestSession(req);
     const data = await getScreeningAvailability(screeningId, session.id);
-    const res = NextResponse.json(data);
+    const res = NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
     if (isNew) {
       attachSessionCookie(res, rawToken);
     }

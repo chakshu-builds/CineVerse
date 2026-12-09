@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/.performance/
 
 # next.js
 /.next/

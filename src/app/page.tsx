@@ -26,16 +26,11 @@ export default function HomePage() {
   );
   const [introDone, setIntroDone] = useState(false);
 
-  const showIntro = initialShouldPlay === null ? null : initialShouldPlay && !introDone;
+  const showIntro = initialShouldPlay !== false && !introDone;
 
   const handleComplete = useCallback(() => {
     setIntroDone(true);
   }, []);
-
-  // Avoid any flash before client hydration checks reduced-motion preference
-  if (showIntro === null) {
-    return <div className="min-h-screen bg-[#0C090B]" aria-hidden="true" />;
-  }
 
   return (
     <>

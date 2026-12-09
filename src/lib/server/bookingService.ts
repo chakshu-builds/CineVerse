@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { readSeatAvailability } from "./seatAvailability";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "./prisma";
 import { generateOpaqueToken, hashToken } from "./session";
@@ -105,77 +106,14 @@ export async function getScreeningAvailability(
   guestSessionId?: string,
   client: PrismaClient = defaultPrisma
 ) {
-  await client.$transaction(async (tx) => {
-    await releaseExpiredHolds(tx, screeningId);
-  });
-
-  const screening = await client.screening.findUnique({
-    where: { id: screeningId },
-    include: {
-      movie: true,
-      auditorium: true,
-      screeningSeats: {
-        include: {
-          seat: true,
-          activeHold: true,
-        },
-        orderBy: [{ seat: { row: "asc" } }, { seat: { seatNumber: "asc" } }],
-      },
-    },
-  });
-
-  if (!screening) {
-    throw new BookingError("Screening not found.", 404, "SCREENING_NOT_FOUND");
-  }
-
-  let myHoldExpiresAt: string | null = null;
-  const seats = screening.screeningSeats.map((ss) => {
-    const heldByMe = Boolean(
-      guestSessionId &&
-        ss.status === "HELD" &&
-        ss.activeHold?.guestSessionId === guestSessionId
-    );
-    if (heldByMe && ss.activeHold) {
-      const iso = ss.activeHold.expiresAt.toISOString();
-      if (!myHoldExpiresAt || iso < myHoldExpiresAt) {
-        myHoldExpiresAt = iso;
-      }
-    }
-    return {
-      screeningSeatId: ss.id,
-      seatId: ss.seatId,
-      meshName: ss.seat.meshName,
-      displayCode: ss.seat.displayCode,
-      row: ss.seat.row,
-      seatNumber: ss.seat.seatNumber,
-      detailedCategory: ss.seat.detailedCategory,
-      deck: ss.seat.deck,
-      sofaPairLabel: ss.seat.sofaPairLabel,
-      pricePaise: ss.pricePaise,
-      status: ss.status,
-      heldByMe,
-      holdExpiresAt: heldByMe && ss.activeHold ? ss.activeHold.expiresAt.toISOString() : null,
-    };
-  });
-
+  const snapshot = await readSeatAvailability(client, screeningId, guestSessionId);
+  if (!snapshot) throw new BookingError("Screening not found.", 404, "SCREENING_NOT_FOUND");
+  const expiries = snapshot.seats.flatMap(s => s.holdExpiresAt ? [s.holdExpiresAt] : []);
   return {
-    screening: {
-      id: screening.id,
-      movieId: screening.movieId,
-      movieTitle: screening.movie.title,
-      hlsStreamSrc: screening.movie.hlsStreamSrc,
-      auditoriumId: screening.auditoriumId,
-      auditoriumName: screening.auditorium.name,
-      chain: screening.auditorium.chain,
-      screeningDate: screening.screeningDate,
-      showtime: screening.showtime,
-      language: screening.language,
-      isDemo: screening.isDemo,
-    },
+    ...snapshot,
     holdDurationSeconds: Math.round(getHoldDurationMs() / 1000),
     feePaise: getDemoFeePaise(),
-    myHoldExpiresAt,
-    seats,
+    myHoldExpiresAt: expiries.length ? expiries.sort()[0] : null,
   };
 }
 
@@ -370,6 +308,7 @@ export async function confirmBooking(
     customerPhone?: string | null;
     guestCount: number;
     idempotencyKey: string;
+    emailOrigin?: string;
   },
   client: PrismaClient = defaultPrisma
 ) {
@@ -504,21 +443,22 @@ export async function confirmBooking(
     });
 
     // Generate individual Ticket credentials with opaque 32-byte QR verification tokens (zero PII)
-    const tickets = [];
-    for (const item of booking.items) {
-      const verificationToken = generateOpaqueToken(32);
-      const ticketCode = `TCK-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-      const ticket = await tx.ticket.create({
-        data: {
+    const tickets = await tx.ticket.createManyAndReturn({
+      data: booking.items.map((item) => ({
           bookingId: booking.id,
           bookingItemId: item.id,
-          ticketCode,
-          verificationToken,
+          ticketCode: `TCK-${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+          verificationToken: generateOpaqueToken(32),
           seatCode: item.seatCode,
           category: item.category,
-        },
-      });
-      tickets.push(ticket);
+      })),
+    });
+    if (params.emailOrigin) {
+      await tx.auditLog.create({data:{
+        id: `email-outbox:${booking.id}`, bookingId: booking.id,
+        eventType: "CONFIRMATION_EMAIL_PENDING", seatIds: [],
+        metadataJson: { origin: params.emailOrigin, attempts: 0, nextAttemptAt: now.toISOString() },
+      }});
     }
 
     await tx.auditLog.create({

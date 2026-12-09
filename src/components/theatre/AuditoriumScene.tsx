@@ -6,7 +6,8 @@ import { OrbitControls, useGLTF } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import Hls from "hls.js";
+import { attachVideoStream } from "@/lib/client/videoStream";
+import { createSeatInstances, intersectedSeat } from "./seatInstances";
 import gsap from "gsap";
 import type { EnrichedSeat } from "@/data/bookingConfig";
 
@@ -31,6 +32,7 @@ export interface ExportedLight {
 
 interface AuditoriumSceneProps {
   movieId: string;
+  visible: boolean;
   hlsStreamSrc: string;
   seatsById: Map<string, EnrichedSeat>;
   selectedSeatIds: string[];
@@ -94,21 +96,10 @@ const LIGHTING_PRESETS: Record<
   },
 };
 
-function destroyHlsInstance(instance: Hls | null) {
-  if (!instance) return;
-  try {
-    instance.stopLoad();
-    instance.detachMedia();
-    instance.destroy();
-  } catch {
-    // Ignore teardown errors
-  }
-}
 
 type AuditoriumContentProps = Omit<AuditoriumSceneProps, "onWebGLError">;
 
 function AuditoriumContent({
-  movieId,
   hlsStreamSrc,
   seatsById,
   selectedSeatIds,
@@ -131,8 +122,41 @@ function AuditoriumContent({
   cameraSamples,
   exportedLights,
 }: AuditoriumContentProps) {
-  const { scene } = useGLTF("/theatre/CineVerse_Web.glb");
-  const { camera, gl, scene: threeScene } = useThree();
+  const { scene: cachedScene } = useGLTF("/theatre/CineVerse_Web.glb");
+  // Per-visit objects and materials; cached immutable geometry/textures remain reusable.
+  const scene = useMemo(() => {
+    const cloned = cachedScene.clone(true);
+    const materials = new Map<THREE.Material, THREE.Material>();
+    const cloneMat = (m: THREE.Material) => {
+      if (!materials.has(m)) materials.set(m, m.clone());
+      return materials.get(m)!;
+    };
+    cloned.traverse(obj => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.material = Array.isArray(obj.material) ? obj.material.map(cloneMat) : cloneMat(obj.material);
+      obj.raycast = () => {}; // Only the seat instance batches participate in picking.
+    });
+    cloned.userData.ownedMaterials = [...materials.values()];
+    return cloned;
+  }, [cachedScene]);
+  const instancesRef = useRef<ReturnType<typeof createSeatInstances> | null>(null);
+  const { camera, gl, scene: threeScene, setDpr } = useThree();
+  const isLowPowerGpu = useMemo(() => {
+    try {
+      const ctx = gl.getContext();
+      const dbg = ctx.getExtension("WEBGL_debug_renderer_info");
+      if (!dbg) return false;
+      const renderer = String(ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+      return /intel|uhd|hd graphics|iris|swiftshader|llvmpipe|software/i.test(renderer);
+    } catch {
+      return false;
+    }
+  }, [gl]);
+  useEffect(() => {
+    if (isLowPowerGpu) {
+      setDpr(0.75);
+    }
+  }, [isLowPowerGpu, setDpr]);
   const cameraRef = useRef(camera);
   const threeSceneRef = useRef(threeScene);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
@@ -173,6 +197,7 @@ function AuditoriumContent({
 
   // Performance telemetry refs
   const perfRef = useRef({ frames: 0, lastTime: 0 });
+  const qualityRef = useRef({ low: 0, high: 0, samples: 0 });
   const lookVelRef = useRef({ yaw: 0, pitch: 0 });
 
   useEffect(() => {
@@ -258,10 +283,17 @@ function AuditoriumContent({
           m.roughness = Math.min(0.32, m.roughness);
           m.envMapIntensity = 1.55;
         } else if (m.sheen > 0) {
-          // Luxury burgundy velvet upholstery with visible stitching & soft grazing sheen
-          m.sheen = Math.max(0.8, m.sheen);
-          m.sheenRoughness = 0.58;
-          m.envMapIntensity = 0.75;
+          if (isLowPowerGpu) {
+            // Preserve exact velvet tone without costly per-pixel Charlie sheen BRDF on integrated GPUs
+            m.sheen = 0;
+            m.roughness = Math.max(0.68, m.roughness * 0.94);
+            m.envMapIntensity = 0.85;
+          } else {
+            // Luxury burgundy velvet upholstery with visible stitching & soft grazing sheen
+            m.sheen = Math.max(0.8, m.sheen);
+            m.sheenRoughness = 0.58;
+            m.envMapIntensity = 0.75;
+          }
         } else {
           m.envMapIntensity = 0.62;
         }
@@ -314,7 +346,10 @@ function AuditoriumContent({
     });
 
     seatMeshMapRef.current = map;
-  }, [scene, seatsById]);
+    const instances = createSeatInstances(scene, map);
+    instancesRef.current = instances;
+    return () => { instances.dispose(); instancesRef.current = null; };
+  }, [scene, seatsById, isLowPowerGpu]);
 
   // Apply seat availability & velvet-preserving selection/hover states
   useEffect(() => {
@@ -336,8 +371,12 @@ function AuditoriumContent({
           cloned.emissive = new THREE.Color(mode === "selected" ? "#8E1F42" : "#C9B9BE");
           cloned.emissiveIntensity = mode === "selected" ? 0.22 : 0.08;
           if (cloned instanceof THREE.MeshPhysicalMaterial && cloned.sheen > 0) {
-            cloned.sheenColor = new THREE.Color(mode === "selected" ? "#F5F1EB" : "#E295AD");
-            cloned.sheen = Math.min(1, cloned.sheen + 0.25);
+            if (isLowPowerGpu) {
+              cloned.sheen = 0;
+            } else {
+              cloned.sheenColor = new THREE.Color(mode === "selected" ? "#F5F1EB" : "#E295AD");
+              cloned.sheen = Math.min(1, cloned.sheen + 0.25);
+            }
           }
         }
         cache.set(mat, cloned);
@@ -363,7 +402,8 @@ function AuditoriumContent({
         }
       }
     });
-  }, [selectedSeatIds, bookedSeatIds, heldSeatIds, hoveredSeatId, statusMaterials]);
+    instancesRef.current?.update();
+  }, [selectedSeatIds, bookedSeatIds, heldSeatIds, hoveredSeatId, statusMaterials, scene, seatsById, isLowPowerGpu]);
 
   // Map live HLS trailer onto CINEMA_SCREEN using THREE.VideoTexture
   useEffect(() => {
@@ -426,7 +466,6 @@ function AuditoriumContent({
     });
     screenObj.material = screenMat;
 
-    let hls: Hls | null = null;
     let disposed = false;
 
     const notifyReady = () => {
@@ -467,34 +506,12 @@ function AuditoriumContent({
     // Safety timeout so scene always reveals even if stream buffers slowly
     const safetyTimer = window.setTimeout(notifyReady, 3500);
 
-    if (Hls.isSupported()) {
-      hls = new Hls({
-        startLevel: -1,
-        capLevelToPlayerSize: true,
-        enableWorker: true,
-        maxBufferLength: 18,
-        maxMaxBufferLength: 36,
-      });
-      hls.on(Hls.Events.ERROR, (_ev, data) => {
-        if (!data.fatal || disposed) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          hls?.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls?.recoverMediaError();
-        } else {
-          notifyReady();
-        }
-      });
-      hls.loadSource(hlsStreamSrc);
-      hls.attachMedia(video);
-      video.addEventListener("loadeddata", startPlayback, { once: true });
-    } else if (video.canPlayType("application/vnd.apple.mpegurl") !== "") {
-      video.src = hlsStreamSrc;
-      video.load();
-      video.addEventListener("loadeddata", startPlayback, { once: true });
-    } else {
-      notifyReady();
-    }
+    const stream = attachVideoStream(video, hlsStreamSrc, startPlayback, notifyReady);
+    const onVisibility = () => {
+      if (document.hidden) stream.suspend();
+      else { stream.resume(); void startPlayback(); }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       disposed = true;
@@ -503,7 +520,8 @@ function AuditoriumContent({
       video.removeEventListener("loadedmetadata", applyCoverAspect);
       video.removeEventListener("loadeddata", startPlayback);
       videoRef.current = null;
-      destroyHlsInstance(hls);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stream.dispose();
       video.pause();
       video.removeAttribute("src");
       video.load();
@@ -511,7 +529,7 @@ function AuditoriumContent({
       screenMat.dispose();
       screenObj.material = origScreenMat;
     };
-  }, [scene, hlsStreamSrc, movieId, onSceneReady]);
+  }, [scene, hlsStreamSrc, onSceneReady]);
 
   // Handle skipEntrance or reducedMotion immediately
   useEffect(() => {
@@ -812,10 +830,29 @@ function AuditoriumContent({
     perfRef.current.frames += 1;
     if (now - perfRef.current.lastTime >= 1000) {
       const fps = Math.round((perfRef.current.frames * 1000) / (now - perfRef.current.lastTime));
+      const quality = qualityRef.current;
+      quality.samples++;
+      quality.low = fps < 28 ? quality.low + 1 : 0;
+      quality.high = fps > 55 ? quality.high + 1 : 0;
+      // Ignore shader compilation/tour startup. Adjust pixel density only, never
+      // seat geometry, PBR materials, camera positions or the calibrated lights.
+      if (quality.samples > 4 && !document.hidden) {
+        const current = gl.getPixelRatio();
+        const minDpr = isLowPowerGpu ? 0.65 : 0.85;
+        if (quality.low >= 2 && current > minDpr) {
+          setDpr(Math.max(minDpr, Number((current - 0.15).toFixed(2)))); quality.low = 0;
+        } else if (quality.high >= 12 && current < Math.min(devicePixelRatio, 1.75)) {
+          setDpr(Math.min(devicePixelRatio, 1.75, current + 0.25)); quality.high = 0;
+        }
+      }
       (window as unknown as Record<string, unknown>).__CINEVERSE_PERF__ = {
         fps,
         drawCalls: gl.info.render.calls,
         triangles: gl.info.render.triangles,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+        programs: gl.info.programs?.length,
+        dpr: gl.getPixelRatio(),
       };
       perfRef.current.frames = 0;
       perfRef.current.lastTime = now;
@@ -826,16 +863,17 @@ function AuditoriumContent({
       if (entranceStartRef.current === null) {
         entranceStartRef.current = state.clock.elapsedTime;
       }
-      const elapsed = state.clock.elapsedTime - entranceStartRef.current;
+      const elapsed = Math.max(0, state.clock.elapsedTime - entranceStartRef.current);
       const tourDuration = 5.2; // Crisp 5.2s entrance along exported Blender path
-      const t = Math.min(1, elapsed / tourDuration);
+      const t = THREE.MathUtils.clamp(elapsed / tourDuration, 0, 1);
       const exactIdx = t * (cameraSamples.length - 1);
-      const i0 = Math.floor(exactIdx);
+      const i0 = THREE.MathUtils.clamp(Math.floor(exactIdx), 0, cameraSamples.length - 1);
       const i1 = Math.min(cameraSamples.length - 1, i0 + 1);
-      const alpha = exactIdx - i0;
+      const alpha = Math.max(0, exactIdx - i0);
 
       const s0 = cameraSamples[i0];
       const s1 = cameraSamples[i1];
+      if (!s0 || !s1) return;
 
       cam.position.set(
         THREE.MathUtils.lerp(s0.position[0], s1.position[0], alpha),
@@ -891,22 +929,23 @@ function AuditoriumContent({
     }
   });
 
-  // Calibrated Three.js lights derived from lights.json (sampled key wall/ceiling fixtures)
+  // Calibrated Three.js lights derived from lights.json (consolidated on integrated/low-power GPUs)
   const keyLights = useMemo(() => {
-    return exportedLights
-      .filter((_, idx) => idx % 2 === 0)
-      .slice(0, 14)
-      .map((l, idx) => ({
-        key: `${l.name}-${idx}`,
-        position: l.position,
-        color: new THREE.Color(
-          l.color_linear[0],
-          l.color_linear[1],
-          l.color_linear[2]
-        ),
-        baseWatts: l.blender_energy_watts,
-      }));
-  }, [exportedLights]);
+    const sampled = isLowPowerGpu
+      ? exportedLights.filter((_, idx) => idx % 7 === 0).slice(0, 4)
+      : exportedLights.filter((_, idx) => idx % 2 === 0).slice(0, 14);
+    const wattsScale = isLowPowerGpu ? 2.2 : 1;
+    return sampled.map((l, idx) => ({
+      key: `${l.name}-${idx}`,
+      position: l.position,
+      color: new THREE.Color(
+        l.color_linear[0],
+        l.color_linear[1],
+        l.color_linear[2]
+      ),
+      baseWatts: l.blender_energy_watts * wattsScale,
+    }));
+  }, [exportedLights, isLowPowerGpu]);
 
   // Smooth GSAP lighting preset transitions (Booking Mode <-> Seat Preview Mode)
   useEffect(() => {
@@ -961,6 +1000,22 @@ function AuditoriumContent({
     });
   }, [lightingMode, keyLights, reducedMotion]);
 
+  useEffect(() => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    const sceneTarget = threeSceneRef.current;
+    const lights = [ambientLightRef.current, hemiLightRef.current, overheadFrontRef.current,
+      overheadRearRef.current, screenBounceRef.current, ...keyLightRefs.current];
+    const scale = lightingScaleRef.current;
+    const owned = scene.userData.ownedMaterials as THREE.Material[];
+    return () => {
+      gsap.killTweensOf([cam, cam.position, sceneTarget, scale, ...lights.filter(Boolean)]);
+      if (ctrl) gsap.killTweensOf(ctrl.target);
+      owned.forEach(m => m.dispose());
+      document.body.style.cursor = "auto";
+    };
+  }, [scene]);
+
   // Selected seat 3D marker positions (subtle floating ivory ring above selected seats)
   const selectedSeatMarkers = useMemo(() => {
     const markers: Array<{ id: string; pos: [number, number, number] }> = [];
@@ -977,7 +1032,7 @@ function AuditoriumContent({
   }, [selectedSeatIds, seatsById]);
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
-    const seatId = e.object?.userData?.seatId as string | undefined;
+    const seatId = intersectedSeat(e);
     if (seatId) {
       e.stopPropagation();
       document.body.style.cursor = bookedSeatIds.has(seatId) ? "not-allowed" : "pointer";
@@ -994,7 +1049,7 @@ function AuditoriumContent({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 5) return; // Ignore orbit drags
-    const seatId = e.object?.userData?.seatId as string | undefined;
+    const seatId = intersectedSeat(e);
     if (seatId) {
       e.stopPropagation();
       onSelectSeat(seatId);
@@ -1021,7 +1076,7 @@ function AuditoriumContent({
           position={l.position}
           color={l.color}
           intensity={Math.min(46, Math.max(12, l.baseWatts * LIGHTING_PRESETS.booking.keyMult))}
-          distance={22}
+          distance={isLowPowerGpu ? 28 : 22}
           decay={1.85}
         />
       ))}
@@ -1106,7 +1161,7 @@ function AuditoriumContent({
   );
 }
 
-export function AuditoriumScene(props: AuditoriumSceneProps) {
+export const AuditoriumScene = React.memo(function AuditoriumScene(props: AuditoriumSceneProps) {
   return (
     <div
       className="relative h-full w-full bg-[#0D090B]"
@@ -1114,6 +1169,7 @@ export function AuditoriumScene(props: AuditoriumSceneProps) {
     >
       <Canvas
         dpr={[1, 1.75]}
+        frameloop={props.visible ? "always" : "never"}
         camera={{ position: [0, 5.7, -22], fov: 49.4, near: 0.15, far: 90 }}
         gl={{
           antialias: true,
@@ -1136,6 +1192,6 @@ export function AuditoriumScene(props: AuditoriumSceneProps) {
       </Canvas>
     </div>
   );
-}
+});
 
 useGLTF.preload("/theatre/CineVerse_Web.glb");

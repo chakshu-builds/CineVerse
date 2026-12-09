@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -22,8 +23,6 @@ import {
   Minus,
   X,
 } from "lucide-react";
-import QRCode from "qrcode";
-import { downloadDigitalTicketPdf } from "@/lib/client/ticketPdf";
 import { FEATURED_MOVIES, FeaturedMovie } from "@/data/featuredMovies";
 import {
   DemoBookingRecord,
@@ -35,7 +34,6 @@ import {
   getScreeningSlotKey,
   loadActiveHolds,
   loadSavedDemoBookings,
-  saveActiveHolds,
   saveDemoBooking,
   validateAndComputeBookingTotal,
 } from "@/data/bookingConfig";
@@ -175,9 +173,10 @@ function BookExperienceInner() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!holdExpiresAt) return;
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [holdExpiresAt]);
 
   // Load active backend screenings for selectedMovie and resolve matching slot
   useEffect(() => {
@@ -274,12 +273,19 @@ function BookExperienceInner() {
     [activeScreeningId, availableScreenings, dateId, language, selectedSeatIds, showtime, theatre]
   );
 
+  const availabilityRequest = useRef<AbortController | null>(null);
   const syncServerSeats = useCallback(async (screeningId: string) => {
     if (!screeningId) return;
+    availabilityRequest.current?.abort();
+    const controller = new AbortController();
+    availabilityRequest.current = controller;
     try {
-      const res = await fetch(`/api/screenings/${encodeURIComponent(screeningId)}/seats`);
+      const res = await fetch(`/api/screenings/${encodeURIComponent(screeningId)}/seats`, {
+        cache: "no-store", signal: controller.signal,
+      });
       if (!res.ok) return;
       const data = await res.json();
+      if (controller.signal.aborted) return;
       const booked = new Set<string>();
       const heldOther = new Set<string>();
       const heldMine: string[] = [];
@@ -292,9 +298,9 @@ function BookExperienceInner() {
         }
       }
 
-      setServerBookedIds(booked);
-      setServerHeldIds(heldOther);
-      setSelectedSeatIds(heldMine);
+      setServerBookedIds((prev) => prev?.size === booked.size && [...booked].every(id => prev.has(id)) ? prev : booked);
+      setServerHeldIds((prev) => prev?.size === heldOther.size && [...heldOther].every(id => prev.has(id)) ? prev : heldOther);
+      setSelectedSeatIds((prev) => prev.length === heldMine.length && heldMine.every(id => prev.includes(id)) ? prev : heldMine);
       setHoldExpiresAt(data.myHoldExpiresAt ?? null);
       if (data.screening?.screeningDate) setDateId(data.screening.screeningDate);
       if (data.screening?.showtime) setShowtime(data.screening.showtime);
@@ -311,11 +317,15 @@ function BookExperienceInner() {
       void syncServerSeats(activeScreeningId);
     }, 0);
     const poll = window.setInterval(() => {
-      void syncServerSeats(activeScreeningId);
+      if (!document.hidden) void syncServerSeats(activeScreeningId);
     }, 8000);
+    const onVisible = () => { if (!document.hidden) void syncServerSeats(activeScreeningId); };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearTimeout(initTimer);
       window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      availabilityRequest.current?.abort();
     };
   }, [activeScreeningId, syncServerSeats]);
 
@@ -351,15 +361,12 @@ function BookExperienceInner() {
   }, []);
 
   // Summary / Confirmation step
-  const [bookingStep, setBookingStep] = useState<
-    "select" | "summary" | "confirmed"
-  >("select");
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
   const [confirmSubmitting, setConfirmSubmitting] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+  const [idempotencyKey] = useState(() =>
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : `cv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
@@ -379,8 +386,6 @@ function BookExperienceInner() {
     emailStatus?: string;
     customerEmail?: string;
   } | null>(null);
-  const [confirmedBooking, setConfirmedBooking] =
-    useState<DemoBookingRecord | null>(null);
 
   // Load seats.json, camera_path.json, lights.json
   useEffect(() => {
@@ -524,26 +529,6 @@ function BookExperienceInner() {
     setPresetTrigger((t) => t + 1);
   }, []);
 
-  const handleContinueBooking = () => {
-    const check = validateAndComputeBookingTotal(
-      selectedSeatIds,
-      seatsById,
-      bookedSeatIds
-    );
-    if (!check.valid) {
-      setStatusMessage("Please select at least one available seat.");
-      return;
-    }
-    setConfirmError(null);
-    setIdempotencyKey(
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `cv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-    );
-    saveActiveHolds(slotKey, selectedSeatIds);
-    setBookingStep("summary");
-  };
-
   const handleConfirmDemoBooking = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const check = validateAndComputeBookingTotal(
@@ -610,7 +595,7 @@ function BookExperienceInner() {
         const verifyUrl = firstTicket?.verificationToken
           ? `${window.location.origin}/api/tickets/verify?token=${firstTicket.verificationToken}`
           : `${window.location.origin}/ticket/${b.bookingRef}`;
-        const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+        const qrDataUrl = firstTicket?.qrDataUrl ?? await (await import("qrcode")).default.toDataURL(verifyUrl, {
           width: 220,
           margin: 1,
           color: { dark: "#0D090B", light: "#F7F3EE" },
@@ -633,7 +618,6 @@ function BookExperienceInner() {
         setSelectedSeatIds([]);
         setHoldExpiresAt(null);
         void syncServerSeats(activeScreeningId);
-        setBookingStep("confirmed");
       } catch {
         setConfirmError("Network error while confirming reservation.");
       } finally {
@@ -658,9 +642,7 @@ function BookExperienceInner() {
 
     saveDemoBooking(record);
     setSavedBookings(loadSavedDemoBookings());
-    setConfirmedBooking(record);
     setSelectedSeatIds([]);
-    setBookingStep("confirmed");
   };
 
   const handleSceneReady = useCallback(() => {
@@ -884,6 +866,7 @@ function BookExperienceInner() {
                   isMuted={isAudioMuted}
                   skipEntrance={skipEntrance}
                   reducedMotion={reducedMotion}
+                  visible={viewMode === "3d"}
                   onMuteStateChange={setIsAudioMuted}
                   onHoverSeat={handleHoverSeat}
                   onSelectSeat={handleToggleSeat}
@@ -1033,7 +1016,10 @@ function BookExperienceInner() {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => downloadDigitalTicketPdf(confirmedTicket)}
+                  onClick={async () => {
+                    const { downloadDigitalTicketPdf } = await import("@/lib/client/ticketPdf");
+                    await downloadDigitalTicketPdf(confirmedTicket);
+                  }}
                   className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#72132F] px-3 py-2.5 text-[11px] font-semibold tracking-[0.1em] text-[#F7F3EE] uppercase hover:bg-[#8E1F42]"
                 >
                   <Download size={13} aria-hidden="true" />

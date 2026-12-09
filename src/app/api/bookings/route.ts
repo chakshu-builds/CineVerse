@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import QRCode from "qrcode";
 import { BookingError, confirmBooking } from "@/lib/server/bookingService";
-import { sendBookingConfirmationEmail } from "@/lib/server/email";
+import { dispatchBookingEmail } from "@/lib/server/emailOutbox";
 import { prisma } from "@/lib/server/prisma";
 import { checkRateLimit } from "@/lib/server/rateLimit";
 import { resolveUserSession } from "@/lib/server/auth";
@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
       customerPhone: parsed.data.customerPhone,
       guestCount: parsed.data.guestCount,
       idempotencyKey: parsed.data.idempotencyKey,
+      emailOrigin: req.nextUrl.origin,
     });
 
     const origin = req.nextUrl.origin;
@@ -142,38 +143,10 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    let emailDelivery: { status: string; error?: string } = {
-      status: "SKIPPED_DUPLICATE",
-    };
-
-    if (!result.idempotentReplay) {
-      const firstVerifyUrl = result.booking.tickets[0]
-        ? `${origin}/api/tickets/verify?token=${result.booking.tickets[0].verificationToken}`
-        : `${origin}/ticket/${result.booking.bookingRef}`;
-
-      const dispatch = await sendBookingConfirmationEmail({
-        bookingId: result.booking.id,
-        bookingRef: result.booking.bookingRef,
-        customerName: result.booking.customerName,
-        customerEmail: result.booking.customerEmail,
-        movieTitle: result.booking.screening.movie.title,
-        auditoriumName: result.booking.screening.auditorium.name,
-        screeningDate: result.booking.screening.screeningDate,
-        showtime: result.booking.screening.showtime,
-        language: result.booking.screening.language,
-        guestCount: result.booking.guestCount,
-        totalPaise: result.booking.totalPaise,
-        items: result.booking.items.map((i) => ({
-          seatCode: i.seatCode,
-          category: i.category,
-        })),
-        verificationUrl: firstVerifyUrl,
-      });
-      emailDelivery = {
-        status: dispatch.status,
-        ...(dispatch.error ? { error: dispatch.error } : {}),
-      };
-    }
+    // The transaction already persisted the delivery intent. A worker also recovers
+    // pending jobs after restarts; `after` merely starts this one without delaying the UI.
+    const emailDelivery = { status: result.idempotentReplay ? "SKIPPED_DUPLICATE" : "QUEUED" };
+    if (!result.idempotentReplay) after(() => dispatchBookingEmail(result.booking.id));
 
     return NextResponse.json(
       {

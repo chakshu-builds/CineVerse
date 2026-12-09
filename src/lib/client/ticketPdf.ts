@@ -1,6 +1,3 @@
-import { jsPDF } from "jspdf";
-import QRCode from "qrcode";
-
 export interface TicketPdfBookingInput {
   bookingRef: string;
   movieTitle: string;
@@ -18,7 +15,11 @@ export interface TicketPdfBookingInput {
 export async function downloadDigitalTicketPdf(
   booking: TicketPdfBookingInput
 ): Promise<void> {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
+  const [{ jsPDF }, QRCode] = await Promise.all([
+    import("jspdf"),
+    import("qrcode"),
+  ]);
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5", compress: true });
 
   doc.setFillColor(13, 9, 11);
   doc.rect(0, 0, 148, 210, "F");

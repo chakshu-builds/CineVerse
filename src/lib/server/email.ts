@@ -1,4 +1,3 @@
-import { jsPDF } from "jspdf";
 import nodemailer from "nodemailer";
 import QRCode from "qrcode";
 import { prisma } from "./prisma";
@@ -45,6 +44,7 @@ export interface EmailDispatchResult {
     | "SKIPPED_UNCONFIGURED"
     | "SKIPPED_DUPLICATE"
     | "RATE_LIMITED"
+    | "UNKNOWN"
     | "FAILED";
   messageId?: string;
   error?: string;
@@ -62,7 +62,8 @@ function escapeHtml(value: string): string {
 export async function generateTicketPdfBuffer(
   payload: ConfirmationEmailPayload
 ): Promise<Buffer> {
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5", compress: true });
 
   doc.setFillColor(13, 9, 11);
   doc.rect(0, 0, 148, 210, "F");
@@ -221,10 +222,16 @@ export async function sendBookingConfirmationEmail(
 
   try {
     const pdfBuffer = await generateTicketPdfBuffer(payload);
-    const transporter = nodemailer.createTransport({
+    const transporter = sharedTransport ??= nodemailer.createTransport({
       host: smtpHost,
       port: smtpPort,
       secure: smtpPort === 465,
+      pool: true,
+      maxConnections: 2,
+      maxMessages: 50,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
       auth: {
         user: gmailUser,
         pass: gmailPass,
@@ -267,6 +274,12 @@ export async function sendBookingConfirmationEmail(
         },
       })
       .catch(() => {});
-    return { status: "FAILED", error: msg };
+    // A disconnect after DATA can mean Gmail accepted the message but its reply
+    // was lost. Do not automatically resend that ambiguous delivery.
+    const smtpError = err as { command?: string; responseCode?: number };
+    const uncertain = smtpError.command === "DATA" && !smtpError.responseCode;
+    return { status: uncertain ? "UNKNOWN" : "FAILED", error: msg };
   }
 }
+
+let sharedTransport: ReturnType<typeof nodemailer.createTransport> | undefined;

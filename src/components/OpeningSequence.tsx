@@ -41,12 +41,12 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
   const tlRef = useRef<gsap.core.Timeline | null>(null);
   const [assetsReady, setAssetsReady] = useState(false);
 
-  // Preload all 36 theatrical posters + both velvet curtain halves
+  // Prioritize curtains + short cap so opening animation never stalls on 36 mosaic posters
   useEffect(() => {
     let cancelled = false;
-    const allSrcs = [...MOVIE_POSTERS.map((p) => p.src), ...CURTAIN_ASSETS];
+    const prioritySrcs = [...CURTAIN_ASSETS, ...MOVIE_POSTERS.slice(0, 6).map((p) => p.src)];
     const preload = Promise.all(
-      allSrcs.map(
+      prioritySrcs.map(
         (src) =>
           new Promise<void>((resolve) => {
             const img = new Image();
@@ -60,7 +60,8 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
           })
       )
     );
-    preload.then(() => {
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, 350));
+    Promise.race([preload, timeout]).then(() => {
       if (!cancelled) setAssetsReady(true);
     });
     return () => {
@@ -223,7 +224,7 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
       ref={rootRef}
       role="region"
       aria-label="CineVerse Opening Sequence"
-      className="fixed inset-0 z-50 overflow-hidden bg-[#080808] select-none"
+      className="fixed inset-0 z-50 overflow-hidden bg-[#080808] select-none motion-reduce:hidden"
     >
       {/* Oversized Tilted (-27deg) 14-Column Dense Movie Mosaic */}
       <div
@@ -246,8 +247,9 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
                   <img
                     src={poster.src}
                     alt={poster.title}
-                    loading="eager"
+                    loading={colIdx >= 3 && colIdx <= 10 && itemIdx < 4 ? "eager" : "lazy"}
                     decoding="async"
+                    fetchPriority="low"
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -382,7 +384,7 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
         type="button"
         onClick={handleSkip}
         aria-label="Skip opening sequence"
-        className="group fixed right-6 bottom-6 z-[60] flex cursor-pointer items-center gap-2.5 rounded-full border border-[#F7F3EE]/25 bg-[#0D090B]/80 px-5 py-2.5 text-[11px] font-semibold tracking-[0.2em] text-[#F7F3EE] uppercase shadow-lg backdrop-blur-md transition-all duration-300 hover:border-[#72132F] hover:bg-[#72132F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F7F3EE] sm:right-10 sm:bottom-8"
+        className="group fixed right-6 bottom-6 z-[60] flex min-w-[206px] cursor-pointer items-center justify-center gap-2.5 rounded-full border border-[#F7F3EE]/25 bg-[#0D090B]/80 px-5 py-2.5 text-[11px] font-semibold tracking-[0.2em] text-[#F7F3EE] uppercase shadow-lg backdrop-blur-md transition-all duration-300 hover:border-[#72132F] hover:bg-[#72132F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F7F3EE] sm:right-10 sm:bottom-8"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-[#72132F] transition-colors duration-300 group-hover:bg-[#F7F3EE]" />
         <span>Skip Intro</span>

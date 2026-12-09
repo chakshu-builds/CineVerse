@@ -7,7 +7,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import Hls from "hls.js";
+import { attachVideoStream, type VideoStream } from "@/lib/client/videoStream";
 import gsap from "gsap";
 import { useRouter } from "next/navigation";
 import {
@@ -16,15 +16,8 @@ import {
   SELECTED_MOVIE_STORAGE_KEY,
 } from "@/data/featuredMovies";
 
-function destroyHlsInstance(instance: Hls | null) {
-  if (!instance) return;
-  try {
-    instance.stopLoad();
-    instance.detachMedia();
-    instance.destroy();
-  } catch {
-    // Ignore teardown errors on already-destroyed instances
-  }
+function destroyHlsInstance(instance: VideoStream | null) {
+  instance?.dispose();
 }
 
 function subscribeReducedMotion(cb: () => void) {
@@ -48,8 +41,7 @@ export function FeaturedMovieHero() {
   const [motionPaused, setMotionPaused] = useState(false);
   const [exploreOpen, setExploreOpen] = useState(false);
   const [autoplayFailed, setAutoplayFailed] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const progressRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
@@ -88,7 +80,7 @@ export function FeaturedMovieHero() {
     null,
     null,
   ]);
-  const hlsRefs = useRef<[Hls | null, Hls | null]>([null, null]);
+  const hlsRefs = useRef<[VideoStream | null, VideoStream | null]>([null, null]);
   const activeLayerRef = useRef<0 | 1>(0);
   const transitionIdRef = useRef(0);
   const motionPausedRef = useRef(motionPaused);
@@ -144,67 +136,9 @@ export function FeaturedMovieHero() {
         onFirstFrameReady();
       };
 
-      const canUseHlsJs = Hls.isSupported();
-      const canUseNativeHls =
-        !canUseHlsJs && video.canPlayType("application/vnd.apple.mpegurl") !== "";
-
-      if (canUseHlsJs) {
-        const hls = new Hls({
-          startLevel: -1,
-          capLevelToPlayerSize: true,
-          enableWorker: true,
-          maxBufferLength: 20,
-          maxMaxBufferLength: 40,
-        });
-        hlsRefs.current[layerIdx] = hls;
-
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (myTransitionId !== transitionIdRef.current) return;
-          if (!data.fatal) return;
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            hls.startLoad();
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-          } else {
-            destroyHlsInstance(hls);
-            hlsRefs.current[layerIdx] = null;
-            onFatalError();
-          }
-        });
-
-        hls.loadSource(streamSrc);
-        hls.attachMedia(video);
-
-        const onLoadedData = () => {
-          video.removeEventListener("loadeddata", onLoadedData);
-          fireReadyOnce();
-        };
-        if (video.readyState >= 2) {
-          fireReadyOnce();
-        } else {
-          video.addEventListener("loadeddata", onLoadedData, { once: true });
-        }
-      } else if (canUseNativeHls) {
-        video.src = streamSrc;
-        video.load();
-
-        const onLoadedData = () => {
-          video.removeEventListener("loadeddata", onLoadedData);
-          fireReadyOnce();
-        };
-        const onNativeError = () => {
-          video.removeEventListener("error", onNativeError);
-          onFatalError();
-        };
-        if (video.readyState >= 2) {
-          fireReadyOnce();
-        } else {
-          video.addEventListener("loadeddata", onLoadedData, { once: true });
-          video.addEventListener("error", onNativeError, { once: true });
-        }
-      } else {
-        onFatalError();
-      }
+      hlsRefs.current[layerIdx] = attachVideoStream(video, streamSrc, fireReadyOnce, () => {
+        if (myTransitionId === transitionIdRef.current) onFatalError();
+      });
     },
     []
   );
@@ -313,8 +247,10 @@ export function FeaturedMovieHero() {
       const activeVid = videoRefs.current[activeLayerRef.current];
       if (!activeVid || reducedMotion) return;
       if (document.hidden) {
+        hlsRefs.current[activeLayerRef.current]?.suspend();
         activeVid.pause();
       } else if (!motionPausedRef.current) {
+        hlsRefs.current[activeLayerRef.current]?.resume();
         activeVid.play().catch(() => {});
       }
     };
@@ -338,8 +274,9 @@ export function FeaturedMovieHero() {
     const tick = () => {
       const activeVid = videoRefs.current[activeLayerRef.current];
       if (activeVid && Number.isFinite(activeVid.duration) && activeVid.duration > 0) {
-        setDuration(activeVid.duration);
-        setCurrentTime(activeVid.currentTime);
+        if (progressRef.current) {
+          progressRef.current.style.width = `${Math.min(100, activeVid.currentTime / activeVid.duration * 100)}%`;
+        }
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -393,8 +330,7 @@ export function FeaturedMovieHero() {
 
       setExploreOpen(false);
       setAutoplayFailed(false);
-      setCurrentTime(0);
-      setDuration(0);
+      if (progressRef.current) progressRef.current.style.width = "0%";
       setActiveIndex(idx);
       animateHeroCopy();
 
@@ -496,8 +432,6 @@ export function FeaturedMovieHero() {
   };
 
   const showFallbackOnly = reducedMotion || autoplayFailed;
-  const progressPercent =
-    duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
 
   return (
     <main className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#0D090B] text-[#F7F3EE]">
@@ -517,6 +451,8 @@ export function FeaturedMovieHero() {
           <img
             src={activeMovie.backdropSrc}
             alt={activeMovie.title}
+            decoding="async"
+            fetchPriority="high"
             className="absolute inset-0 z-10 h-full w-full object-cover object-center"
           />
         )}
@@ -533,6 +469,7 @@ export function FeaturedMovieHero() {
             ref={(el) => {
               videoRefs.current[0] = el;
             }}
+            poster={activeMovie.backdropSrc}
             muted
             loop
             playsInline
@@ -689,7 +626,7 @@ export function FeaturedMovieHero() {
       {/* Editorial Hero Composition */}
       <section className="relative z-20 mt-auto px-4 pt-8 pb-6 sm:px-7 sm:pb-8 lg:px-9 lg:pb-10">
         <div ref={copyRef} className="max-w-[920px]">
-          <div ref={titleMaskRef} className="max-w-[900px] overflow-hidden">
+          <div ref={titleMaskRef} className="min-h-[88px] max-w-[900px] overflow-hidden sm:min-h-0">
             <h1
               className="text-5xl font-semibold text-[#F7F3EE] uppercase drop-shadow-[0_6px_28px_rgba(13,9,11,0.7)] sm:text-7xl lg:text-[6.25rem]"
               style={{
@@ -725,7 +662,7 @@ export function FeaturedMovieHero() {
             <span>{activeMovie.subtitle}</span>
           </div>
 
-          <p className="mt-3.5 max-w-[540px] text-sm leading-[1.65] text-[#F7F3EE]/88 sm:text-[15px]">
+          <p className="mt-3.5 min-h-[92px] max-w-[540px] text-sm leading-[1.65] text-[#F7F3EE]/88 sm:min-h-0 sm:text-[15px]">
             {activeMovie.description}
           </p>
 
@@ -791,6 +728,8 @@ export function FeaturedMovieHero() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={movie.cardSrc ?? movie.backdropSrc}
+                  decoding="async"
+                  loading={idx > 1 ? "lazy" : "eager"}
                   alt={movie.title}
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
@@ -824,7 +763,8 @@ export function FeaturedMovieHero() {
                   >
                     <div
                       className="h-full bg-[#A62D4D] transition-[width] duration-75 ease-linear"
-                      style={{ width: `${Math.round(progressPercent * 10) / 10}%` }}
+                      ref={progressRef}
+                      style={{ width: "0%" }}
                     />
                   </div>
                 )}
