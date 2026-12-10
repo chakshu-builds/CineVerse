@@ -474,7 +474,7 @@ export function FeaturedMovieHero() {
             loop
             playsInline
             aria-hidden="true"
-            className="h-full w-full scale-[1.36] object-cover object-center"
+            className="h-full w-full scale-100 object-cover object-center sm:scale-[1.18] lg:scale-[1.36]"
           />
         </div>
 
@@ -494,7 +494,7 @@ export function FeaturedMovieHero() {
             loop
             playsInline
             aria-hidden="true"
-            className="h-full w-full scale-[1.36] object-cover object-center"
+            className="h-full w-full scale-100 object-cover object-center sm:scale-[1.18] lg:scale-[1.36]"
           />
         </div>
 
