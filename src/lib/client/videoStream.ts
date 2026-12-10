@@ -22,34 +22,43 @@ export function attachVideoStream(
   video.addEventListener("loadeddata", loaded, { once: true });
   video.addEventListener("error", failed);
 
-  if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    video.src = source;
-    video.load();
-  } else {
-    // Native HLS clients never download the JS demuxer and worker.
-    void import("hls.js").then(({ default: Hls }) => {
-      if (disposed) return;
-      if (!Hls.isSupported()) { failed(); return; }
-      hls = new Hls({
-        startLevel: -1,
-        capLevelToPlayerSize: true,
-        enableWorker: true,
-        maxBufferLength: 12,
-        maxMaxBufferLength: 24,
-        backBufferLength: 8,
-        maxBufferSize: 24 * 1024 * 1024,
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (disposed || !data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !suspended) hls?.startLoad();
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls?.recoverMediaError();
-        else failed();
-      });
-      hls.loadSource(source);
-      hls.attachMedia(video);
-      if (suspended) hls.stopLoad();
-    }).catch(failed);
-  }
+  const attachNative = () => {
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = source;
+      video.load();
+    } else {
+      failed();
+    }
+  };
+
+  void import("hls.js").then(({ default: Hls }) => {
+    if (disposed) return;
+    if (!Hls.isSupported()) {
+      attachNative();
+      return;
+    }
+    hls = new Hls({
+      startLevel: -1,
+      capLevelToPlayerSize: true,
+      enableWorker: true,
+      maxBufferLength: 12,
+      maxMaxBufferLength: 24,
+      backBufferLength: 8,
+      maxBufferSize: 24 * 1024 * 1024,
+    });
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (disposed || !data.fatal) return;
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !suspended) hls?.startLoad();
+      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls?.recoverMediaError();
+      else failed();
+    });
+    hls.loadSource(source);
+    hls.attachMedia(video);
+    if (suspended) hls.stopLoad();
+  }).catch(() => {
+    if (!disposed) attachNative();
+  });
+
   return {
     suspend() { suspended = true; hls?.stopLoad(); video.pause(); },
     resume() { suspended = false; hls?.startLoad(-1); },
