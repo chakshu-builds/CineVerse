@@ -1,5 +1,7 @@
 "use client";
 
+import { CineVerseLogo } from "@/components/CineVerseLogo";
+
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { jsPDF } from "jspdf";
@@ -135,7 +137,7 @@ export default function DigitalTicketPage() {
 
   return (
     <div className="min-h-screen bg-[#0D090B] text-[#F7F3EE]">
-      <header className="border-b border-[#F7F3EE]/8 px-6 py-4 print:hidden sm:px-10">
+      <header className="border-b border-[#F7F3EE]/[.08] px-6 py-4 print:hidden sm:px-10">
         <div className="mx-auto flex max-w-4xl items-center justify-between">
           <button
             type="button"
@@ -143,7 +145,7 @@ export default function DigitalTicketPage() {
             className="cursor-pointer text-base font-semibold tracking-[0.2em] uppercase"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            CINEVERSE
+            <CineVerseLogo />
           </button>
           <div className="flex items-center gap-4 text-xs">
             <button
@@ -225,12 +227,13 @@ export default function DigitalTicketPage() {
             )}
 
             {/* Ticket Card */}
-            <article className="overflow-hidden rounded-2xl border border-[#350B1B] bg-[#160D12] shadow-2xl">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#350B1B] bg-[#0D090B] px-6 py-5 sm:px-8">
+            <article className="ticket-reveal overflow-hidden rounded-xl border border-[#C6A36B]/25 bg-[#160D12] shadow-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-dashed border-[#C6A36B]/40 bg-[#230E18] px-6 py-5 sm:px-8">
                 <div>
-                  <span className="text-[10px] font-semibold tracking-[0.24em] text-[#C9B9BE] uppercase">
+                  <CineVerseLogo />
+                  <div className="mt-3 text-[10px] font-semibold tracking-[0.24em] text-[#C9B9BE] uppercase">
                     CINEVERSE · DEMO RESERVATION
-                  </span>
+                  </div>
                   <h2
                     className="mt-1 text-3xl font-semibold text-[#F7F3EE]"
                     style={{ fontFamily: "var(--font-display)" }}

@@ -53,7 +53,7 @@ export function AccessibleSeatMap({
   }, [seats]);
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-4xl flex-col overflow-y-auto px-4 pt-32 pb-28 sm:px-8">
+    <div className="mx-auto flex h-full w-full max-w-4xl flex-col overflow-y-auto overscroll-contain px-4 py-6 sm:px-8">
       {/* Screen Orientation Indicator */}
       <div className="mb-6 text-center">
         <div className="mx-auto h-1.5 w-3/4 max-w-md rounded-full bg-gradient-to-r from-transparent via-[#72132F] to-transparent" />
@@ -105,7 +105,9 @@ export function AccessibleSeatMap({
                     type="button"
                     disabled={isBooked || isHeld}
                     onClick={() => onSelectSeat(seat.id)}
-                    onFocus={() => onFocusSeat(seat.id)}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible")) onFocusSeat(seat.id);
+                    }}
                     aria-pressed={isSelected}
                     aria-label={`${seat.displayCode}, ${seat.categoryLabel}${
                       seat.sofaPairLabel ? `, ${seat.sofaPairLabel}` : ""

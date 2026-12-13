@@ -9,6 +9,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { attachVideoStream } from "@/lib/client/videoStream";
 import { createSeatInstances, intersectedSeat } from "./seatInstances";
 import gsap from "gsap";
+import { constrainEye, constrainOrbit, ORBIT_LIMITS } from "./auditoriumCamera";
 import type { EnrichedSeat } from "@/data/bookingConfig";
 
 export type CameraPreset = "overview" | "mainFloor" | "balcony" | "royalLounge";
@@ -81,7 +82,7 @@ const LIGHTING_PRESETS: Record<
   booking: {
     ambient: 0.22,
     hemi: 0.42,
-    env: 0.72,
+    env: 0.62,
     keyMult: 0.46,
     overhead: 20,
     screenBounce: 18,
@@ -574,9 +575,10 @@ function AuditoriumContent({
       ctrl.target.set(...target);
       persp.fov = fov;
       persp.updateProjectionMatrix();
+      constrainEye(cam.position);
       cam.lookAt(ctrl.target);
-      ctrl.update();
-      ctrl.enabled = true;
+      if (lightingModeRef.current !== "preview") ctrl.update();
+      ctrl.enabled = lightingModeRef.current !== "preview";
       isAnimatingCameraRef.current = false;
       return;
     }
@@ -603,7 +605,7 @@ function AuditoriumContent({
       },
       onComplete: () => {
         cam.lookAt(ctrl.target);
-        ctrl.update();
+        if (lightingModeRef.current !== "preview") ctrl.update();
         ctrl.enabled = lightingModeRef.current !== "preview";
         isAnimatingCameraRef.current = false;
       },
@@ -637,19 +639,23 @@ function AuditoriumContent({
         gsap.killTweensOf(cam.position);
         if (ctrl) {
           gsap.killTweensOf(ctrl.target);
-          ctrl.enabled = true;
-          ctrl.update();
+          ctrl.enabled = lightingModeRef.current !== "preview";
+          if (ctrl.enabled) ctrl.update();
         }
         gsap.killTweensOf(cam);
         isAnimatingCameraRef.current = false;
       }
     };
 
-    dom.addEventListener("pointerdown", handleUserTakeover, { passive: true });
-    dom.addEventListener("wheel", handleUserTakeover, { passive: true });
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      handleUserTakeover();
+    };
+    dom.addEventListener("pointerdown", handleUserTakeover, { capture: true, passive: true });
+    dom.addEventListener("wheel", onWheel, { capture: true, passive: false });
     return () => {
-      dom.removeEventListener("pointerdown", handleUserTakeover);
-      dom.removeEventListener("wheel", handleUserTakeover);
+      dom.removeEventListener("pointerdown", handleUserTakeover, true);
+      dom.removeEventListener("wheel", onWheel, true);
     };
   }, [gl, onEntranceComplete]);
 
@@ -658,11 +664,18 @@ function AuditoriumContent({
     if (lightingMode !== "preview") return;
     const dom = gl.domElement;
     let dragging = false;
+    const touchPoints = new Map<number, [number, number]>();
+    const touchDistance = () => {
+      const [first, second] = touchPoints.values();
+      return first && second ? Math.hypot(first[0] - second[0], first[1] - second[1]) : 0;
+    };
     let lastX = 0;
     let lastY = 0;
 
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.button !== 2) return;
+      if (e.pointerType === "touch") touchPoints.set(e.pointerId, [e.clientX, e.clientY]);
+      dom.focus({ preventScroll: true });
       dragging = true;
       lastX = e.clientX;
       lastY = e.clientY;
@@ -684,6 +697,21 @@ function AuditoriumContent({
 
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
+      if (e.pointerType === "touch") {
+        if (!touchPoints.has(e.pointerId)) return;
+        const previousDistance = touchDistance();
+        touchPoints.set(e.pointerId, [e.clientX, e.clientY]);
+        if (touchPoints.size > 1) {
+          const cam = cameraRef.current;
+          const distance = touchDistance();
+          if (cam instanceof THREE.PerspectiveCamera && previousDistance > 0 && distance > 0) {
+            cam.fov = THREE.MathUtils.clamp(cam.fov * previousDistance / distance, 32, 68);
+            cam.updateProjectionMatrix();
+          }
+          lookVelRef.current = { yaw: 0, pitch: 0 };
+          return;
+        }
+      }
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
@@ -713,6 +741,12 @@ function AuditoriumContent({
 
     const onUp = (e: PointerEvent) => {
       if (!dragging) return;
+      touchPoints.delete(e.pointerId);
+      const remaining = touchPoints.values().next().value;
+      if (remaining) {
+        [lastX, lastY] = remaining;
+        return;
+      }
       dragging = false;
       try {
         dom.releasePointerCapture(e.pointerId);
@@ -765,6 +799,7 @@ function AuditoriumContent({
       } else {
         return;
       }
+      e.preventDefault();
       euler.z = 0;
       cam.quaternion.setFromEuler(euler);
     };
@@ -774,7 +809,8 @@ function AuditoriumContent({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     dom.addEventListener("wheel", onWheel, { passive: false });
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointercancel", onUp);
+    dom.addEventListener("keydown", onKeyDown);
     return () => {
       lookVelRef.current = { yaw: 0, pitch: 0 };
       document.body.style.cursor = "auto";
@@ -782,7 +818,8 @@ function AuditoriumContent({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       dom.removeEventListener("wheel", onWheel);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointercancel", onUp);
+      dom.removeEventListener("keydown", onKeyDown);
     };
   }, [gl, lightingMode]);
 
@@ -823,41 +860,6 @@ function AuditoriumContent({
 
   // Camera entrance tour from camera_path.json + safe anti-clipping bounds + perf telemetry
   useFrame((state) => {
-    const now = performance.now();
-    if (perfRef.current.lastTime === 0) {
-      perfRef.current.lastTime = now;
-    }
-    perfRef.current.frames += 1;
-    if (now - perfRef.current.lastTime >= 1000) {
-      const fps = Math.round((perfRef.current.frames * 1000) / (now - perfRef.current.lastTime));
-      const quality = qualityRef.current;
-      quality.samples++;
-      quality.low = fps < 28 ? quality.low + 1 : 0;
-      quality.high = fps > 55 ? quality.high + 1 : 0;
-      // Ignore shader compilation/tour startup. Adjust pixel density only, never
-      // seat geometry, PBR materials, camera positions or the calibrated lights.
-      if (quality.samples > 4 && !document.hidden) {
-        const current = gl.getPixelRatio();
-        const minDpr = isLowPowerGpu ? 0.65 : 0.85;
-        if (quality.low >= 2 && current > minDpr) {
-          setDpr(Math.max(minDpr, Number((current - 0.15).toFixed(2)))); quality.low = 0;
-        } else if (quality.high >= 12 && current < Math.min(devicePixelRatio, 1.75)) {
-          setDpr(Math.min(devicePixelRatio, 1.75, current + 0.25)); quality.high = 0;
-        }
-      }
-      (window as unknown as Record<string, unknown>).__CINEVERSE_PERF__ = {
-        fps,
-        drawCalls: gl.info.render.calls,
-        triangles: gl.info.render.triangles,
-        geometries: gl.info.memory.geometries,
-        textures: gl.info.memory.textures,
-        programs: gl.info.programs?.length,
-        dpr: gl.getPixelRatio(),
-      };
-      perfRef.current.frames = 0;
-      perfRef.current.lastTime = now;
-    }
-
     const cam = cameraRef.current;
     if (!entranceDoneRef.current && cameraSamples.length > 1) {
       if (entranceStartRef.current === null) {
@@ -903,11 +905,13 @@ function AuditoriumContent({
         setControlsEnabled(true);
         onEntranceComplete();
       }
+      constrainEye(cam.position);
       return;
     }
 
     // Smooth inertia glide for 360° circular Neck Look in Seat Preview Mode
     if (lightingModeRef.current === "preview" && !isAnimatingCameraRef.current) {
+      constrainEye(cam.position);
       const { yaw, pitch } = lookVelRef.current;
       if (Math.abs(yaw) > 0.0001 || Math.abs(pitch) > 0.0001) {
         const euler = new THREE.Euler().setFromQuaternion(cam.quaternion, "YXZ");
@@ -921,11 +925,50 @@ function AuditoriumContent({
       return;
     }
 
-    // Keep orbit target inside auditorium in booking mode without snapping camera position
-    if (!isAnimatingCameraRef.current && entranceDoneRef.current && lightingMode === "booking" && controlsRef.current) {
-      controlsRef.current.target.x = THREE.MathUtils.clamp(controlsRef.current.target.x, -11.5, 11.5);
-      controlsRef.current.target.y = THREE.MathUtils.clamp(controlsRef.current.target.y, 0.5, 8.5);
-      controlsRef.current.target.z = THREE.MathUtils.clamp(controlsRef.current.target.z, -27.5, -1.0);
+    const controls = controlsRef.current;
+    if (controls?.enabled && !isAnimatingCameraRef.current) {
+      constrainOrbit(cam, controls.target);
+    } else {
+      constrainEye(cam.position);
+    }
+  });
+
+  useFrame(() => {
+    const now = performance.now();
+    if (perfRef.current.lastTime === 0) {
+      perfRef.current.lastTime = now;
+    }
+    perfRef.current.frames += 1;
+    if (now - perfRef.current.lastTime >= 1000) {
+      const fps = Math.round((perfRef.current.frames * 1000) / (now - perfRef.current.lastTime));
+      const quality = qualityRef.current;
+      quality.samples++;
+      quality.low = fps < 28 ? quality.low + 1 : 0;
+      quality.high = fps > 55 ? quality.high + 1 : 0;
+      // Ignore shader compilation/tour startup. Adjust pixel density only, never
+      // seat geometry, PBR materials, camera positions or the calibrated lights.
+      if (quality.samples > 4 && !document.hidden) {
+        const current = gl.getPixelRatio();
+        const minDpr = isLowPowerGpu ? 0.65 : 0.85;
+        if (quality.low >= 2 && current > minDpr) {
+          setDpr(Math.max(minDpr, Number((current - 0.15).toFixed(2)))); quality.low = 0;
+        } else if (quality.high >= 12 && current < Math.min(devicePixelRatio, 1.75)) {
+          setDpr(Math.min(devicePixelRatio, 1.75, current + 0.25)); quality.high = 0;
+        }
+      }
+      (window as unknown as Record<string, unknown>).__CINEVERSE_PERF__ = {
+        fps,
+        cameraPosition: cameraRef.current.position.toArray(),
+        cameraFov: (cameraRef.current as THREE.PerspectiveCamera).fov,
+        drawCalls: gl.info.render.calls,
+        triangles: gl.info.render.triangles,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+        programs: gl.info.programs?.length,
+        dpr: gl.getPixelRatio(),
+      };
+      perfRef.current.frames = 0;
+      perfRef.current.lastTime = now;
     }
   });
 
@@ -1151,11 +1194,9 @@ function AuditoriumContent({
         panSpeed={0.95}
         zoomSpeed={0.95}
         enableDamping
-        dampingFactor={0.07}
-        minDistance={1.0}
-        maxDistance={32}
-        minPolarAngle={0.12}
-        maxPolarAngle={Math.PI * 0.85}
+        dampingFactor={0.12}
+        touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
+        {...ORBIT_LIMITS}
       />
     </>
   );
@@ -1164,7 +1205,7 @@ function AuditoriumContent({
 export const AuditoriumScene = React.memo(function AuditoriumScene(props: AuditoriumSceneProps) {
   return (
     <div
-      className="relative h-full w-full bg-[#0D090B]"
+      className="relative h-full w-full touch-none overscroll-none bg-[#0D090B]"
       onContextMenu={(e) => e.preventDefault()}
     >
       <Canvas
@@ -1175,9 +1216,11 @@ export const AuditoriumScene = React.memo(function AuditoriumScene(props: Audito
           antialias: true,
           powerPreference: "high-performance",
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.18,
+          toneMappingExposure: 1.08,
         }}
         onCreated={({ gl }) => {
+          gl.domElement.tabIndex = 0;
+          gl.domElement.setAttribute("aria-label", "Auditorium view. Use the 2D seat map for keyboard seat selection.");
           gl.domElement.addEventListener(
             "webglcontextlost",
             (e) => {
