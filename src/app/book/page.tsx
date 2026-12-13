@@ -1,5 +1,7 @@
 "use client";
 
+import { CineVerseLogo } from "@/components/CineVerseLogo";
+
 import React, {
   Suspense,
   useCallback,
@@ -108,6 +110,7 @@ function BookExperienceInner() {
   const [cameraSamples, setCameraSamples] = useState<CameraSample[]>([]);
   const [exportedLights, setExportedLights] = useState<ExportedLight[]>([]);
   const [assetsLoaded, setAssetsLoaded] = useState(false);
+  const [seatMapFailed, setSeatMapFailed] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
@@ -389,31 +392,35 @@ function BookExperienceInner() {
 
   // Load seats.json, camera_path.json, lights.json
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      fetch("/theatre/seats.json").then((r) => r.json()),
-      fetch("/theatre/camera_path.json").then((r) => r.json()),
-      fetch("/theatre/lights.json").then((r) => r.json()),
-    ])
-      .then(([seatsJson, camJson, lightsJson]) => {
-        if (cancelled) return;
-        const enriched = (seatsJson.seats as RawSeatRecord[]).map(enrichSeat);
-        setSeats(enriched);
-        setCameraSamples(camJson.samples as CameraSample[]);
-        setExportedLights(lightsJson.lights as ExportedLight[]);
-        setAssetsLoaded(true);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setWebglFailed(true);
+    const controller = new AbortController();
+    const load = async (name: string) => {
+      const response = await fetch(`/theatre/${name}.json`, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Unable to load ${name}`);
+      return response.json();
+    };
+
+    Promise.allSettled([load("seats"), load("camera_path"), load("lights")])
+      .then(([seatsResult, cameraResult, lightsResult]) => {
+        if (controller.signal.aborted) return;
+        if (seatsResult.status === "fulfilled" && Array.isArray(seatsResult.value.seats)) {
+          setSeats((seatsResult.value.seats as RawSeatRecord[]).map(enrichSeat));
+        } else {
+          setSeatMapFailed(true);
           setViewMode("2d");
-          setSceneReady(true);
         }
+        const samples = cameraResult.status === "fulfilled" ? cameraResult.value.samples : [];
+        if (Array.isArray(samples) && samples.length > 1) {
+          setCameraSamples(samples);
+        } else {
+          setSkipEntrance(true);
+        }
+        if (lightsResult.status === "fulfilled" && Array.isArray(lightsResult.value.lights)) {
+          setExportedLights(lightsResult.value.lights);
+        }
+        setAssetsLoaded(true);
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   const seatsById = useMemo(() => {
@@ -456,9 +463,9 @@ function BookExperienceInner() {
   );
 
   const activeInspectedSeat = useMemo(() => {
-    const id = hoveredSeatId ?? inspectedSeatId;
+    const id = inspectedSeatId;
     return id ? seatsById.get(id) ?? null : null;
-  }, [hoveredSeatId, inspectedSeatId, seatsById]);
+  }, [inspectedSeatId, seatsById]);
 
   const handleToggleSeat = useCallback(
     async (seatId: string) => {
@@ -671,51 +678,14 @@ function BookExperienceInner() {
   const showCinematicLoader = !assetsLoaded || (!sceneReady && viewMode === "3d");
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0D090B] text-[#F7F3EE]">
+    <div className="booking-viewport bg-[#0D090B] text-[#F7F3EE]">
       {/* Cinematic Auditorium Loading Transition (No ordinary spinner) */}
       {showCinematicLoader && (
         <div
           aria-live="polite"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0D090B]"
+          className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#0D090B]"
         >
-          <svg
-            width="64"
-            height="46"
-            viewBox="0 0 36 26"
-            fill="none"
-            className="animate-pulse"
-            aria-hidden="true"
-          >
-            <ellipse
-              cx="14"
-              cy="13"
-              rx="10"
-              ry="5.5"
-              transform="rotate(-20 14 13)"
-              stroke="#A62D4D"
-              strokeWidth="1.4"
-            />
-            <ellipse
-              cx="18"
-              cy="13"
-              rx="10.5"
-              ry="5.5"
-              transform="rotate(8 18 13)"
-              stroke="#F7F3EE"
-              strokeOpacity="0.9"
-              strokeWidth="1.2"
-            />
-            <ellipse
-              cx="22"
-              cy="13"
-              rx="9.5"
-              ry="5"
-              transform="rotate(32 22 13)"
-              stroke="#C9B9BE"
-              strokeOpacity="0.7"
-              strokeWidth="1.1"
-            />
-          </svg>
+          <CineVerseLogo />
           <p
             className="mt-5 text-lg tracking-[0.26em] text-[#F7F3EE] uppercase"
             style={{ fontFamily: "var(--font-display)" }}
@@ -729,7 +699,7 @@ function BookExperienceInner() {
       )}
 
       {/* Dedicated Solid Cinema Black Luxury Header */}
-      <header className="relative z-30 flex h-[54px] shrink-0 items-center justify-between border-b border-[#F7F3EE]/8 bg-[#0D090B] px-4 sm:h-[60px] sm:px-7">
+      <header className="booking-header relative z-30 flex h-[54px] shrink-0 items-center justify-between border-b border-[#F7F3EE]/[.08] bg-[#0D090B] px-4 sm:h-[60px] sm:px-7">
         {/* LEFT: Brand + Vertical Divider + Movie Title & Screening Details */}
         <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
           <button
@@ -738,20 +708,10 @@ function BookExperienceInner() {
             aria-label="Return to CineVerse home"
             className="flex shrink-0 cursor-pointer items-center gap-2.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#F7F3EE]"
           >
-            <svg width="30" height="22" viewBox="0 0 36 26" fill="none" aria-hidden="true">
-              <ellipse cx="14" cy="13" rx="10" ry="5.5" transform="rotate(-20 14 13)" stroke="#72132F" strokeWidth="1.6" />
-              <ellipse cx="18" cy="13" rx="10.5" ry="5.5" transform="rotate(8 18 13)" stroke="#F7F3EE" strokeWidth="1.35" />
-              <ellipse cx="22" cy="13" rx="9.5" ry="5" transform="rotate(32 22 13)" stroke="#B5A5AB" strokeWidth="1.2" />
-            </svg>
-            <span
-              className="hidden text-base font-semibold tracking-[0.16em] text-[#F7F3EE] uppercase sm:inline"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              CINEVERSE
-            </span>
+            <CineVerseLogo compact />
           </button>
 
-          <span className="hidden h-6 w-px shrink-0 bg-[#F7F3EE]/12 sm:inline-block" aria-hidden="true" />
+          <span className="hidden h-6 w-px shrink-0 bg-[#F7F3EE]/[.12] sm:inline-block" aria-hidden="true" />
 
           <div className="min-w-0">
             <h1
@@ -810,7 +770,7 @@ function BookExperienceInner() {
             type="button"
             onClick={() => router.push("/")}
             aria-label="Exit theatre"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#F7F3EE]/18 text-[#F7F3EE] transition-colors hover:border-[#72132F] hover:bg-[#72132F] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#F7F3EE]"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#F7F3EE]/[.18] text-[#F7F3EE] transition-colors hover:border-[#72132F] hover:bg-[#72132F] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#F7F3EE]"
           >
             <X size={15} strokeWidth={1.6} aria-hidden="true" />
           </button>
@@ -818,7 +778,8 @@ function BookExperienceInner() {
       </header>
 
       {/* Main Dedicated 3D Theatre & Controls Workspace */}
-      <main className="relative flex-1 overflow-hidden">
+      <main className="booking-stage">
+        <div className="relative min-h-0 min-w-0 overflow-hidden">
         {screeningUnavailable && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#0D090B]/90 p-6 text-center">
             <div className="max-w-md rounded-xl border border-[#72132F]/60 bg-[#120B0E] p-7">
@@ -846,7 +807,7 @@ function BookExperienceInner() {
         )}
 
         {/* Main 3D Auditorium (kept mounted to preserve WebGL & HLS) + Synchronized 2D Seat Map */}
-        {assetsLoaded && !webglFailed && (
+        {assetsLoaded && !webglFailed && !seatMapFailed && (
           <div className={viewMode === "3d" ? "h-full w-full" : "hidden"}>
             <WebGLErrorBoundary onError={handleWebGLError}>
               <Suspense fallback={null}>
@@ -881,7 +842,7 @@ function BookExperienceInner() {
           </div>
         )}
 
-        {assetsLoaded && (viewMode === "2d" || webglFailed) && (
+        {assetsLoaded && !seatMapFailed && (viewMode === "2d" || webglFailed) && (
           <AccessibleSeatMap
             seats={seats}
             selectedSeatIds={selectedSeatIds}
@@ -890,6 +851,15 @@ function BookExperienceInner() {
             onSelectSeat={handleToggleSeat}
             onFocusSeat={setInspectedSeatId}
           />
+        )}
+
+        {seatMapFailed && (
+          <div role="alert" className="grid h-full place-content-center gap-4 px-6 text-center">
+            <p>The seat map could not be loaded.</p>
+            <button type="button" onClick={() => window.location.reload()} className="rounded-lg bg-[#72132F] px-4 py-2">
+              Reload seat map
+            </button>
+          </div>
         )}
 
         {/* Floating Return to Seats button only during Seat Preview Mode */}
@@ -952,14 +922,18 @@ function BookExperienceInner() {
         </div>
       )}
 
-      {/* Original Contextual Seat & Booking Card inside 3D Theatre */}
+        </div>
+
+      {/* Seat details scroll independently of the auditorium and checkout action. */}
       {(activeInspectedSeat || bookingSummary.seats.length > 0 || confirmedTicket) && (
         <aside
           aria-label="Seat Information and Booking"
-          className="fixed right-4 bottom-5 z-20 max-h-[calc(100vh-110px)] w-[336px] overflow-y-auto rounded-2xl border border-[#F7F3EE]/12 bg-[#0D090B]/92 p-4 shadow-2xl backdrop-blur-xl sm:right-8 sm:p-5"
+          className="booking-panel border-[#F7F3EE]/[.12] bg-[#120B0E]"
         >
+          <div className="booking-panel-content p-4 sm:p-5" tabIndex={0} role="region" aria-label="Booking details">
           {confirmedTicket ? (
-            <div className="space-y-3.5">
+            <div className="ticket-reveal space-y-3.5">
+              <CineVerseLogo />
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-[10px] font-semibold tracking-[0.16em] text-[#C87890] uppercase">
@@ -979,7 +953,7 @@ function BookExperienceInner() {
                   type="button"
                   onClick={() => setConfirmedTicket(null)}
                   aria-label="Close ticket"
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#F7F3EE]/18 text-[#B5A5AB] hover:text-[#F7F3EE]"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-[#F7F3EE]/[.18] text-[#B5A5AB] hover:text-[#F7F3EE]"
                 >
                   <X size={13} />
                 </button>
@@ -1028,7 +1002,7 @@ function BookExperienceInner() {
                 <button
                   type="button"
                   onClick={() => setConfirmedTicket(null)}
-                  className="cursor-pointer rounded-xl border border-[#F7F3EE]/18 px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] hover:bg-[#F7F3EE]/10"
+                  className="cursor-pointer rounded-xl border border-[#F7F3EE]/[.18] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] hover:bg-[#F7F3EE]/10"
                 >
                   Book More
                 </button>
@@ -1070,7 +1044,7 @@ function BookExperienceInner() {
                     <button
                       type="button"
                       onClick={() => handlePreviewSeatView(activeInspectedSeat)}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#F7F3EE]/18 bg-[#171114] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] transition-all hover:border-[#C6A36B]/60 hover:bg-[#C6A36B] hover:text-[#0B090A]"
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#F7F3EE]/[.18] bg-[#171114] px-3 py-2.5 text-[11px] font-semibold text-[#F7F3EE] transition-all hover:border-[#C6A36B]/60 hover:bg-[#C6A36B] hover:text-[#0B090A]"
                     >
                       <Eye size={13} strokeWidth={1.8} aria-hidden="true" />
                       <span>Preview View</span>
@@ -1131,7 +1105,7 @@ function BookExperienceInner() {
                   </div>
 
                   <label
-                    className="relative flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#F7F3EE]/14 bg-[#171114] text-[#C6A36B] transition-colors hover:border-[#C6A36B]/50 hover:text-[#F7F3EE]"
+                    className="relative flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#F7F3EE]/[.14] bg-[#171114] text-[#C6A36B] transition-colors hover:border-[#C6A36B]/50 hover:text-[#F7F3EE]"
                     title="Pick another date"
                   >
                     <Calendar size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -1181,7 +1155,7 @@ function BookExperienceInner() {
                       onChange={(e) =>
                         void handleScreeningChange({ theatre: e.target.value })
                       }
-                      className="w-full cursor-pointer rounded-lg border border-[#F7F3EE]/14 bg-[#171114] py-1.5 pr-3 pl-7 text-[11px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
+                      className="w-full cursor-pointer rounded-lg border border-[#F7F3EE]/[.14] bg-[#171114] py-1.5 pr-3 pl-7 text-[11px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
                     >
                       {(() => {
                         const seen = new Set<string>();
@@ -1213,7 +1187,7 @@ function BookExperienceInner() {
                     onChange={(e) =>
                       void handleScreeningChange({ language: e.target.value })
                     }
-                    className="w-full cursor-pointer rounded-lg border border-[#F7F3EE]/14 bg-[#171114] px-2.5 py-1.5 text-[11px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
+                    className="w-full cursor-pointer rounded-lg border border-[#F7F3EE]/[.14] bg-[#171114] px-2.5 py-1.5 text-[11px] font-medium text-[#F7F3EE] focus:border-[#C6A36B] focus:outline-none"
                   >
                     {Array.from(
                       new Set(
@@ -1233,6 +1207,7 @@ function BookExperienceInner() {
               {/* Integrated Selected Seats, Customer Name, Total & Book Now Action */}
               {bookingSummary.seats.length > 0 && (
                 <form
+                  id="booking-checkout"
                   onSubmit={handleConfirmDemoBooking}
                   className="mt-3.5 space-y-2.5 border-t border-[#F7F3EE]/10 pt-3.5"
                 >
@@ -1286,7 +1261,7 @@ function BookExperienceInner() {
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="Full name"
-                        className="w-full rounded-lg border border-[#F7F3EE]/14 bg-[#171114] px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:border-[#72132F] focus:outline-none"
+                        className="w-full rounded-lg border border-[#F7F3EE]/[.14] bg-[#171114] px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:border-[#72132F] focus:outline-none"
                       />
                     </div>
 
@@ -1302,11 +1277,11 @@ function BookExperienceInner() {
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
                         placeholder="Email address"
-                        className="w-full rounded-lg border border-[#F7F3EE]/14 bg-[#171114] px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:border-[#72132F] focus:outline-none"
+                        className="w-full rounded-lg border border-[#F7F3EE]/[.14] bg-[#171114] px-3 py-2 text-xs text-[#F7F3EE] placeholder:text-[#B5A5AB]/50 focus:border-[#72132F] focus:outline-none"
                       />
                     </div>
 
-                    <div className="flex items-center overflow-hidden rounded-lg border border-[#F7F3EE]/14 bg-[#171114] focus-within:border-[#72132F]">
+                    <div className="flex items-center overflow-hidden rounded-lg border border-[#F7F3EE]/[.14] bg-[#171114] focus-within:border-[#72132F]">
                       <span className="border-r border-[#F7F3EE]/10 px-2.5 py-2 font-mono text-xs text-[#C6A36B]">
                         +91
                       </span>
@@ -1335,8 +1310,17 @@ function BookExperienceInner() {
                     </p>
                   )}
 
-                  <button
+
+                </form>
+              )}
+            </>
+          )}
+          </div>
+          {!confirmedTicket && bookingSummary.seats.length > 0 && (
+            <div className="border-t border-[#F7F3EE]/10 px-4 py-2 sm:px-5">
+              <button
                     type="submit"
+                    form="booking-checkout"
                     disabled={!bookingSummary.valid || confirmSubmitting}
                     className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#72132F] to-[#8E1F42] px-4 py-3 text-xs font-semibold tracking-[0.12em] text-[#F7F3EE] uppercase shadow-lg transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:bg-[#241419] disabled:text-[#C9B9BE]/40"
                   >
@@ -1344,9 +1328,7 @@ function BookExperienceInner() {
                       ? "Confirming..."
                       : `Book Now · ₹${bookingSummary.total}`}
                   </button>
-                </form>
-              )}
-            </>
+            </div>
           )}
         </aside>
       )}
@@ -1357,7 +1339,7 @@ function BookExperienceInner() {
 
 export default function BookPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#0D090B]" />}>
+    <Suspense fallback={<div className="booking-viewport bg-[#0D090B]" />}>
       <BookExperienceInner />
     </Suspense>
   );

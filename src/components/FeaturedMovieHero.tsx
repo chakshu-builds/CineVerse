@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { CineVerseLogo } from "@/components/CineVerseLogo";
+
 import React, {
   useCallback,
   useEffect,
@@ -37,10 +40,11 @@ function getReducedMotionServerSnapshot() {
 export function FeaturedMovieHero() {
   const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
-  const [activeNav, setActiveNav] = useState("Home");
+  const [transitioningMovie, setTransitioningMovie] = useState(false);
   const [motionPaused, setMotionPaused] = useState(false);
   const [exploreOpen, setExploreOpen] = useState(false);
   const [autoplayFailed, setAutoplayFailed] = useState(false);
+  const transitionArtworkRef = useRef<HTMLImageElement>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -336,6 +340,7 @@ export function FeaturedMovieHero() {
 
       if (reducedMotion) return;
 
+      setTransitioningMovie(true);
       const myTransitionId = ++transitionIdRef.current;
       const outgoingIdx = activeLayerRef.current;
       const incomingIdx: 0 | 1 = outgoingIdx === 0 ? 1 : 0;
@@ -347,7 +352,8 @@ export function FeaturedMovieHero() {
 
       if (!incomingVid || !outgoingVid || !incomingWrap || !outgoingWrap) return;
 
-      gsap.killTweensOf([outgoingWrap, incomingWrap]);
+      outgoingVid.muted = true;
+      gsap.killTweensOf([outgoingWrap, incomingWrap, transitionArtworkRef.current]);
 
       attachStreamToLayer(
         incomingIdx,
@@ -365,15 +371,22 @@ export function FeaturedMovieHero() {
             outgoingVid.muted = true;
             incomingVid.muted = false;
             activeLayerRef.current = incomingIdx;
+            gsap.set(incomingWrap, { zIndex: 2, opacity: 1 });
+            gsap.set(outgoingWrap, { zIndex: 1, opacity: 0 });
 
-            gsap.set(incomingWrap, { zIndex: 2, opacity: 0 });
-            gsap.set(outgoingWrap, { zIndex: 1, opacity: 1 });
-
-            gsap.to(incomingWrap, {
-              opacity: 1,
-              duration: 0.68,
-              ease: "power2.inOut",
-            });
+            const artwork = transitionArtworkRef.current;
+            if (artwork) {
+              gsap.to(artwork, {
+                opacity: 0,
+                duration: 0.45,
+                ease: "power2.out",
+                onComplete: () => {
+                  if (myTransitionId === transitionIdRef.current) setTransitioningMovie(false);
+                },
+              });
+            } else {
+              setTransitioningMovie(false);
+            }
 
             gsap.to(outgoingWrap, {
               opacity: 0,
@@ -434,7 +447,7 @@ export function FeaturedMovieHero() {
   const showFallbackOnly = reducedMotion || autoplayFailed;
 
   return (
-    <main className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#0D090B] text-[#F7F3EE]">
+    <main id="top" className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#0D090B] text-[#F7F3EE]">
       {/* Discreet keyboard/screen-reader accessible control to pause background motion */}
       <button
         type="button"
@@ -446,14 +459,16 @@ export function FeaturedMovieHero() {
 
       {/* Continuous Edge-to-Edge Dual-Video Adaptive HLS Stage */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#0D090B]">
-        {showFallbackOnly && (
+        {(showFallbackOnly || transitioningMovie) && (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
+            key={activeMovie.id}
+            ref={transitionArtworkRef}
             src={activeMovie.backdropSrc}
-            alt={activeMovie.title}
+            alt=""
             decoding="async"
             fetchPriority="high"
-            className="absolute inset-0 z-10 h-full w-full object-cover object-center"
+            className="absolute inset-0 z-[3] h-full w-full object-cover object-center"
           />
         )}
 
@@ -469,7 +484,7 @@ export function FeaturedMovieHero() {
             ref={(el) => {
               videoRefs.current[0] = el;
             }}
-            poster={activeMovie.backdropSrc}
+            poster={FEATURED_MOVIES[0].backdropSrc}
             muted
             loop
             playsInline
@@ -521,75 +536,14 @@ export function FeaturedMovieHero() {
       <header className="relative z-30 flex items-center justify-between px-4 pt-6 sm:px-7 sm:pt-7 lg:px-9">
         <a
           href="#top"
-          onClick={(e) => e.preventDefault()}
           className="flex items-center gap-3 text-[#F7F3EE] focus:outline-none"
         >
-          <svg width="34" height="25" viewBox="0 0 36 26" fill="none" aria-hidden="true">
-            <ellipse
-              cx="14"
-              cy="13"
-              rx="10"
-              ry="5.5"
-              transform="rotate(-20 14 13)"
-              stroke="#A62D4D"
-              strokeWidth="1.6"
-            />
-            <ellipse
-              cx="18"
-              cy="13"
-              rx="10.5"
-              ry="5.5"
-              transform="rotate(8 18 13)"
-              stroke="#F7F3EE"
-              strokeOpacity="0.9"
-              strokeWidth="1.3"
-            />
-            <ellipse
-              cx="22"
-              cy="13"
-              rx="9.5"
-              ry="5"
-              transform="rotate(32 22 13)"
-              stroke="#C9B9BE"
-              strokeOpacity="0.75"
-              strokeWidth="1.2"
-            />
-          </svg>
-          <span
-            className="text-lg font-semibold tracking-[0.24em] text-[#F7F3EE] uppercase sm:text-xl"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            CINEVERSE
-          </span>
+          <CineVerseLogo />
         </a>
 
         <nav aria-label="Primary Navigation" className="hidden items-center gap-10 md:flex">
-          {["Home", "Movies", "Experiences"].map((item) => {
-            const isCurrent = activeNav === item;
-            return (
-              <a
-                key={item}
-                href={`#${item.toLowerCase()}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setActiveNav(item);
-                }}
-                className={`relative pb-1.5 text-[13px] font-medium tracking-[0.14em] uppercase transition-colors duration-200 ${
-                  isCurrent
-                    ? "text-[#F7F3EE]"
-                    : "text-[#C9B9BE]/85 hover:text-[#F7F3EE]"
-                }`}
-              >
-                {item}
-                <span
-                  aria-hidden="true"
-                  className={`absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[#A62D4D] transition-transform duration-300 ${
-                    isCurrent ? "scale-x-100" : "scale-x-0"
-                  }`}
-                />
-              </a>
-            );
-          })}
+          <a href="#movies" className="hover:text-[#E295AD]">Now showing</a>
+          <Link href="/bookings" className="hover:text-[#E295AD]">My bookings</Link>
         </nav>
 
         <div className="flex items-center gap-6 text-[13px] font-medium tracking-[0.12em] text-[#F7F3EE]/90 uppercase">
@@ -608,27 +562,16 @@ export function FeaturedMovieHero() {
             </svg>
             <span className="hidden sm:inline">{isFullscreen ? "Exit" : "Fullscreen"}</span>
           </button>
-          <button
-            type="button"
-            onClick={(e) => e.preventDefault()}
-            aria-label="Search"
-            className="flex cursor-pointer items-center gap-1.5 py-1 transition-colors hover:text-[#C9B9BE] focus:outline-none"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <span className="hidden sm:inline">Search</span>
-          </button>
+
         </div>
       </header>
 
       {/* Editorial Hero Composition */}
       <section className="relative z-20 mt-auto px-4 pt-8 pb-6 sm:px-7 sm:pb-8 lg:px-9 lg:pb-10">
         <div ref={copyRef} className="max-w-[920px]">
-          <div ref={titleMaskRef} className="min-h-[88px] max-w-[900px] overflow-hidden sm:min-h-0">
+          <div ref={titleMaskRef} className="max-w-[900px] overflow-hidden sm:min-h-0">
             <h1
-              className="text-5xl font-semibold text-[#F7F3EE] uppercase drop-shadow-[0_6px_28px_rgba(13,9,11,0.7)] sm:text-7xl lg:text-[6.25rem]"
+              className="text-[clamp(2.6rem,11vw,4rem)] font-semibold text-[#F7F3EE] uppercase drop-shadow-[0_6px_28px_rgba(13,9,11,0.7)] sm:text-7xl lg:text-[6.25rem]"
               style={{
                 fontFamily: "var(--font-display)",
                 letterSpacing: activeMovie.titleTracking,
@@ -707,7 +650,7 @@ export function FeaturedMovieHero() {
           </h2>
         </div>
 
-        <div className="no-scrollbar flex gap-4 overflow-x-auto pt-1 sm:gap-5">
+        <div id="movies" className="no-scrollbar flex gap-4 overflow-x-auto pt-1 sm:gap-5">
           {FEATURED_MOVIES.map((movie, idx) => {
             const isActive = idx === activeIndex;
             return (
@@ -782,7 +725,7 @@ export function FeaturedMovieHero() {
           aria-label={`${activeMovie.title} Overview`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D090B]/85 p-4 backdrop-blur-md sm:p-8"
         >
-          <div className="relative w-full max-w-xl overflow-hidden rounded-[6px] border border-[#F7F3EE]/12 bg-[#0D090B] p-6 sm:p-8">
+          <div className="relative w-full max-w-xl overflow-hidden rounded-[6px] border border-[#F7F3EE]/[.12] bg-[#0D090B] p-6 sm:p-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-[10px] font-semibold tracking-[0.22em] text-[#C9B9BE] uppercase">

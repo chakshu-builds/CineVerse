@@ -1,5 +1,7 @@
 "use client";
 
+import { CineVerseLogo } from "@/components/CineVerseLogo";
+
 import React, { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { MOVIE_POSTERS, POSTER_COLUMNS } from "@/data/posters";
@@ -131,6 +133,7 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
         { opacity: 0.62, duration: 0.68, ease: "power2.out" },
         0.02
       );
+      tl.timeScale(1.45);
       tl.to(wallRef.current, { scale: 1, duration: 0.7, ease: "power2.out" }, 0.0);
 
       // 0.7 – 2.5s : Bright White Bold Countdown + Champagne Gold Ring
@@ -305,12 +308,7 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
         </div>
 
         <div ref={subWordmarkRef} className="-mt-2 text-center">
-          <p
-            className="text-xs font-semibold tracking-[0.52em] text-[#C6A36B] uppercase sm:text-sm"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            CINEVERSE
-          </p>
+          <CineVerseLogo />
         </div>
       </div>
 
@@ -319,13 +317,9 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
         ref={brandStageRef}
         className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center"
       >
-        <h1
-          ref={brandTitleRef}
-          className="text-4xl font-semibold tracking-[0.3em] text-[#F4EEE4] uppercase sm:text-6xl md:text-7xl"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          CINEVERSE
-        </h1>
+        <div ref={brandTitleRef} className="origin-center scale-150 sm:scale-[2]">
+          <CineVerseLogo />
+        </div>
         <div ref={brandRuleRef} className="my-5 h-[1px] w-28 origin-center bg-[#C6A36B]" />
         <p
           ref={brandTaglineRef}

@@ -11,7 +11,12 @@ function subscribe(cb: () => void) {
 }
 
 function getClientSnapshot(): boolean {
-  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  try {
+    return localStorage.getItem("cineverse-intro-seen") !== "1";
+  } catch {
+    return true;
+  }
 }
 
 function getServerSnapshot(): null {
@@ -26,9 +31,14 @@ export default function HomePage() {
   );
   const [introDone, setIntroDone] = useState(false);
 
-  const showIntro = initialShouldPlay !== false && !introDone;
+  const showIntro = initialShouldPlay === true && !introDone;
 
   const handleComplete = useCallback(() => {
+    try {
+      localStorage.setItem("cineverse-intro-seen", "1");
+    } catch {
+      // Private browsing can deny storage. The in-memory skip still works.
+    }
     setIntroDone(true);
   }, []);
 
