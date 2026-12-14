@@ -10,14 +10,15 @@ const PRESETS = {
   preview: { ambient: 0.05, hemisphere: 0.15, environment: 0.29, screen: 44 },
 };
 const SCREEN_WHITE = new THREE.Color("#f7e9db");
-const SAMPLE_INTERVAL = 0.24;
+const SAMPLE_INTERVAL = 0.40;
 
 export function GoldenLoungeLighting({
-  mode, reducedMotion, videoRef,
+  mode, reducedMotion, videoRef, cameraMotionUntil,
 }: {
   mode: keyof typeof PRESETS;
   reducedMotion: boolean;
   videoRef: RefObject<HTMLVideoElement | null>;
+  cameraMotionUntil: RefObject<number>;
 }) {
 
   const ambient = useRef<THREE.AmbientLight>(null);
@@ -29,6 +30,7 @@ export function GoldenLoungeLighting({
     object.position.fromArray(target);
     return object;
   }), []);
+  const transition = useRef({ mode, remaining: 0 });
   const sampler = useRef({
     source: null as HTMLVideoElement | null,
     context: null as CanvasRenderingContext2D | null,
@@ -39,7 +41,16 @@ export function GoldenLoungeLighting({
     brightness: 1,
   });
 
-  useFrame(({ scene }, delta) => {
+  useFrame(({ scene, invalidate }, delta) => {
+    const pending = transition.current;
+    if (pending.mode !== mode) {
+      pending.mode = mode;
+      pending.remaining = reducedMotion ? 0 : 1.1;
+    }
+    if (pending.remaining > 0) {
+      pending.remaining -= delta;
+      if (pending.remaining > 0) invalidate();
+    }
     const preset = PRESETS[mode];
     const lightTransition = reducedMotion ? 1 : 1 - Math.exp(-Math.min(delta, 0.05) * 5);
     const ease = (from: number, to: number) => THREE.MathUtils.lerp(from, to, lightTransition);
@@ -65,7 +76,10 @@ export function GoldenLoungeLighting({
     if (!video || video.readyState < 2 || sample.inaccessible || mode === "booking") {
       sample.color.copy(SCREEN_WHITE);
       sample.brightness = 1;
-    } else if (sample.elapsed >= SAMPLE_INTERVAL && video.currentTime !== sample.frame) {
+    } else if (!video.paused && sample.elapsed >= SAMPLE_INTERVAL && video.currentTime !== sample.frame
+      && performance.now() >= cameraMotionUntil.current) {
+      // Preserve the last representative glow while orbiting. Video-to-canvas
+      // readback can stall input and rendering even for this tiny sample.
       sample.elapsed = 0;
       sample.frame = video.currentTime;
       if (!sample.context) {
