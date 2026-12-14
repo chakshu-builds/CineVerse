@@ -73,6 +73,19 @@ body:has(.booking-viewport) {
   min-height: 0;
   max-height: 56dvh;
   border-top-width: 1px;
+  background: radial-gradient(ellipse at 80% 0%, #251a1e 0%, #130d11 62%, #100b0e 100%);
+}
+
+.booking-seat-card {
+  background: linear-gradient(145deg, #302329 0%, #1a1217 68%);
+}
+
+.booking-screening-card {
+  background: #120d12a6;
+}
+
+.booking-seat-tooltip {
+  max-width: calc(100% - 16px);
 }
 
 .booking-panel-content {
@@ -86,7 +99,7 @@ body:has(.booking-viewport) {
 
 @media (min-width: 56rem) {
   .booking-stage:has(.booking-panel) {
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(19rem, 27vw, 24rem);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(18.75rem, 25vw, 22.5rem);
   }
 
   .booking-panel {

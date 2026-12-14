@@ -1,0 +1,10 @@
+[
+  {"name":"Front ceiling slot wash","position":[0,11.5,-8.4],"target":[0,0.8,-8.8],"color":"#ffdab8","booking":550,"preview":73,"angle":0.78,"range":27},
+  {"name":"Center ceiling slot wash","position":[0,11.5,-16.7],"target":[0,2.2,-17.2],"color":"#ffd5b0","booking":420,"preview":47,"angle":0.81,"range":25},
+  {"name":"Left sidewall graze","position":[-9.8,9.9,-9.3],"target":[-13,4.7,-14.3],"color":"#edbc96","booking":179,"preview":26,"angle":0.83,"range":22},
+  {"name":"Right sidewall graze","position":[9.8,9.9,-9.3],"target":[13,4.7,-14.3],"color":"#edbc96","booking":179,"preview":26,"angle":0.83,"range":22},
+  {"name":"Lower left soffit lounge","position":[-5.75,7.14,-20.75],"target":[-5.65,4.0,-23.7],"color":"#ffe0c1","booking":100,"preview":24,"angle":0.93,"range":15},
+  {"name":"Lower right soffit lounge","position":[5.75,7.14,-20.75],"target":[5.65,4.0,-23.7],"color":"#ffe0c1","booking":100,"preview":24,"angle":0.93,"range":15},
+  {"name":"Upper left integrated pool","position":[-5.7,11.12,-24.6],"target":[-5.7,7.55,-27.25],"color":"#fff0d5","booking":130,"preview":25,"angle":0.94,"range":17},
+  {"name":"Upper right integrated pool","position":[5.7,11.12,-24.6],"target":[5.7,7.55,-27.25],"color":"#fff0d5","booking":130,"preview":25,"angle":0.94,"range":17}
+]
