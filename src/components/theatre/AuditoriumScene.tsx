@@ -698,7 +698,7 @@ function AuditoriumContent({
     let lastX = 0;
     let lastY = 0;
     const requestLook = () => {
-      lookUntilRef.current = performance.now() + 250;
+      lookUntilRef.current = performance.now() + 400;
       invalidate();
     };
 
@@ -984,7 +984,7 @@ function AuditoriumContent({
       const fps = Math.round((perfRef.current.frames * 1000) / (now - perfRef.current.lastTime));
       const quality = qualityRef.current;
       quality.samples++;
-      quality.low = responsive && fps < (preview ? 43 : 28) ? quality.low + 1 : 0;
+      quality.low = responsive && fps < (preview ? 55 : 28) ? quality.low + 1 : 0;
       quality.high = responsive && fps > 55 ? quality.high + 1 : 0;
       // Ignore shader compilation/tour startup. Adjust pixel density only, never
       // seat geometry, PBR materials, camera positions or the calibrated lights.
@@ -1070,7 +1070,12 @@ function AuditoriumContent({
     <>
       <color attach="background" args={["#0B090A"]} />
       <fogExp2 attach="fog" args={["#0B090A", 0.0085]} />
-      <GoldenLoungeLighting mode={lightingMode} reducedMotion={reducedMotion} videoRef={videoRef} />
+      <GoldenLoungeLighting
+        mode={lightingMode}
+        reducedMotion={reducedMotion}
+        videoRef={videoRef}
+        cameraMotionUntil={lookUntilRef}
+      />
       <SeatContactShadows key={seatsById.size} seatsById={seatsById} />
 
       <primitive

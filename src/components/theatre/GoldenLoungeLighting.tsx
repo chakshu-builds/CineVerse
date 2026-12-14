@@ -13,11 +13,12 @@ const SCREEN_WHITE = new THREE.Color("#f7e9db");
 const SAMPLE_INTERVAL = 0.40;
 
 export function GoldenLoungeLighting({
-  mode, reducedMotion, videoRef,
+  mode, reducedMotion, videoRef, cameraMotionUntil,
 }: {
   mode: keyof typeof PRESETS;
   reducedMotion: boolean;
   videoRef: RefObject<HTMLVideoElement | null>;
+  cameraMotionUntil: RefObject<number>;
 }) {
 
   const ambient = useRef<THREE.AmbientLight>(null);
@@ -75,7 +76,10 @@ export function GoldenLoungeLighting({
     if (!video || video.readyState < 2 || sample.inaccessible || mode === "booking") {
       sample.color.copy(SCREEN_WHITE);
       sample.brightness = 1;
-    } else if (!video.paused && sample.elapsed >= SAMPLE_INTERVAL && video.currentTime !== sample.frame) {
+    } else if (!video.paused && sample.elapsed >= SAMPLE_INTERVAL && video.currentTime !== sample.frame
+      && performance.now() >= cameraMotionUntil.current) {
+      // Preserve the last representative glow while orbiting. Video-to-canvas
+      // readback can stall input and rendering even for this tiny sample.
       sample.elapsed = 0;
       sample.frame = video.currentTime;
       if (!sample.context) {
