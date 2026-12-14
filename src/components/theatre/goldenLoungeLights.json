@@ -1,0 +1,10 @@
+[
+  {"name":"Front ceiling pool","position":[0,11.55,-9.0],"target":[0,0.4,-9.0],"color":"#ffd2a5","booking":510,"preview":64,"angle":0.80,"range":27},
+  {"name":"Middle ceiling pool","position":[0,11.55,-16.8],"target":[0,2.2,-16.8],"color":"#ffd6b0","booking":440,"preview":48,"angle":0.78,"range":26},
+  {"name":"Left wall wash","position":[-10.2,9.7,-12.0],"target":[-13,4.4,-16.6],"color":"#efbb91","booking":155,"preview":32,"angle":0.89,"range":19},
+  {"name":"Right wall wash","position":[10.2,9.7,-12.0],"target":[13,4.4,-16.6],"color":"#efbb91","booking":155,"preview":32,"angle":0.89,"range":19},
+  {"name":"Left lounge pool","position":[-5.65,7.15,-20.8],"target":[-5.65,4.0,-23.7],"color":"#ffe0bb","booking":108,"preview":27,"angle":0.91,"range":15},
+  {"name":"Right lounge pool","position":[5.65,7.15,-20.8],"target":[5.65,4.0,-23.7],"color":"#ffe0bb","booking":108,"preview":27,"angle":0.91,"range":15},
+  {"name":"Balcony soffit wash","position":[0,6.05,-25.1],"target":[0,3.65,-21.4],"color":"#e9aa7f","booking":78,"preview":19,"angle":1.04,"range":15},
+  {"name":"Balcony ceiling pool","position":[0,11.55,-27.5],"target":[0,6.25,-25.4],"color":"#ffdbb7","booking":155,"preview":26,"angle":0.97,"range":18}
+]

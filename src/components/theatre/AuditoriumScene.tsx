@@ -7,6 +7,7 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { attachVideoStream } from "@/lib/client/videoStream";
+import { GoldenLoungeLighting } from "./GoldenLoungeLighting";
 import { createSeatInstances, intersectedSeat } from "./seatInstances";
 import gsap from "gsap";
 import { constrainEye, constrainOrbit, ORBIT_LIMITS } from "./auditoriumCamera";
@@ -21,14 +22,6 @@ export interface CameraSample {
   position: [number, number, number];
   quaternion_xyzw: [number, number, number, number];
   vertical_fov_degrees: number;
-}
-
-export interface ExportedLight {
-  name: string;
-  type: string;
-  position: [number, number, number];
-  color_linear: [number, number, number];
-  blender_energy_watts: number;
 }
 
 interface AuditoriumSceneProps {
@@ -55,7 +48,6 @@ interface AuditoriumSceneProps {
   onSceneReady: () => void;
   onWebGLError: () => void;
   cameraSamples: CameraSample[];
-  exportedLights: ExportedLight[];
 }
 
 const PRESET_VIEWS: Record<
@@ -67,36 +59,6 @@ const PRESET_VIEWS: Record<
   balcony: { pos: [0, 8.7, -18.0], target: [0, 6.25, -26.2], fov: 43 },
   royalLounge: { pos: [0, 5.9, -14.2], target: [0, 3.25, -22.8], fov: 46 },
 };
-
-const LIGHTING_PRESETS: Record<
-  LightingMode,
-  {
-    ambient: number;
-    hemi: number;
-    env: number;
-    keyMult: number;
-    overhead: number;
-    screenBounce: number;
-  }
-> = {
-  booking: {
-    ambient: 0.22,
-    hemi: 0.42,
-    env: 0.62,
-    keyMult: 0.46,
-    overhead: 20,
-    screenBounce: 18,
-  },
-  preview: {
-    ambient: 0.08,
-    hemi: 0.16,
-    env: 0.28,
-    keyMult: 0.11,
-    overhead: 3.5,
-    screenBounce: 28,
-  },
-};
-
 
 type AuditoriumContentProps = Omit<AuditoriumSceneProps, "onWebGLError">;
 
@@ -121,7 +83,6 @@ function AuditoriumContent({
   onEntranceComplete,
   onSceneReady,
   cameraSamples,
-  exportedLights,
 }: AuditoriumContentProps) {
   const { scene: cachedScene } = useGLTF("/theatre/CineVerse_Web.glb");
   // Per-visit objects and materials; cached immutable geometry/textures remain reusable.
@@ -187,15 +148,6 @@ function AuditoriumContent({
     }
   }, [isMuted]);
 
-  // Lighting refs for smooth GSAP transitions between Booking Mode and Seat Preview Mode
-  const ambientLightRef = useRef<THREE.AmbientLight | null>(null);
-  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
-  const overheadFrontRef = useRef<THREE.PointLight | null>(null);
-  const overheadRearRef = useRef<THREE.PointLight | null>(null);
-  const screenBounceRef = useRef<THREE.PointLight | null>(null);
-  const keyLightRefs = useRef<Array<THREE.PointLight | null>>([]);
-  const lightingScaleRef = useRef({ keyMult: LIGHTING_PRESETS.booking.keyMult });
-
   // Performance telemetry refs
   const perfRef = useRef({ frames: 0, lastTime: 0 });
   const qualityRef = useRef({ low: 0, high: 0, samples: 0 });
@@ -214,7 +166,6 @@ function AuditoriumContent({
     const envRT = pmrem.fromScene(roomEnv, 0.04);
     const targetScene = threeSceneRef.current;
     targetScene.environment = envRT.texture;
-    targetScene.environmentIntensity = LIGHTING_PRESETS.booking.env;
 
     return () => {
       if (targetScene.environment === envRT.texture) {
@@ -237,6 +188,7 @@ function AuditoriumContent({
   // Cached velvet-preserving highlight clones per original material
   const selectedCloneCacheRef = useRef<Map<THREE.Material, THREE.Material>>(new Map());
   const hoveredCloneCacheRef = useRef<Map<THREE.Material, THREE.Material>>(new Map());
+  const unavailableGoldCacheRef = useRef(new Map<THREE.Material, Partial<Record<"booked" | "held", THREE.Material>>>());
 
   // Distinct muted materials for booked / held seats (#241419 charcoal-burgundy, #6E4B56 dusty mauve)
   const statusMaterials = useMemo(() => {
@@ -261,12 +213,15 @@ function AuditoriumContent({
   useEffect(() => {
     const selectedCache = selectedCloneCacheRef.current;
     const hoveredCache = hoveredCloneCacheRef.current;
+    const unavailableGoldCache = unavailableGoldCacheRef.current;
     return () => {
       Object.values(statusMaterials).forEach((m) => m.dispose());
       selectedCache.forEach((m) => m.dispose());
       hoveredCache.forEach((m) => m.dispose());
       selectedCache.clear();
       hoveredCache.clear();
+      unavailableGoldCache.forEach((variants) => Object.values(variants).forEach((m) => m.dispose()));
+      unavailableGoldCache.clear();
     };
   }, [statusMaterials]);
 
@@ -281,8 +236,8 @@ function AuditoriumContent({
       if (m instanceof THREE.MeshPhysicalMaterial) {
         if (m.metalness > 0.4) {
           // Champagne brass cupholders & railings
-          m.roughness = Math.min(0.32, m.roughness);
-          m.envMapIntensity = 1.55;
+          m.roughness = Math.max(0.32, m.roughness);
+          m.envMapIntensity = 0.92;
         } else if (m.sheen > 0) {
           if (isLowPowerGpu) {
             // Preserve exact velvet tone without costly per-pixel Charlie sheen BRDF on integrated GPUs
@@ -301,8 +256,8 @@ function AuditoriumContent({
         m.needsUpdate = true;
       } else if (m instanceof THREE.MeshStandardMaterial) {
         if (m.metalness > 0.4) {
-          m.roughness = Math.min(0.32, m.roughness);
-          m.envMapIntensity = 1.55;
+          m.roughness = Math.max(0.32, m.roughness);
+          m.envMapIntensity = 0.92;
         } else {
           m.envMapIntensity = 0.65;
         }
@@ -369,7 +324,10 @@ function AuditoriumContent({
           cloned instanceof THREE.MeshStandardMaterial ||
           cloned instanceof THREE.MeshPhysicalMaterial
         ) {
-          cloned.emissive = new THREE.Color(mode === "selected" ? "#8E1F42" : "#C9B9BE");
+          const leather = mat.name.startsWith("Golden lounge");
+          cloned.emissive.set(leather
+            ? (mode === "selected" ? "#C69547" : "#EBD0A3")
+            : (mode === "selected" ? "#8E1F42" : "#C9B9BE"));
           cloned.emissiveIntensity = mode === "selected" ? 0.22 : 0.08;
           if (cloned instanceof THREE.MeshPhysicalMaterial && cloned.sheen > 0) {
             if (isLowPowerGpu) {
@@ -387,15 +345,34 @@ function AuditoriumContent({
       return Array.isArray(orig) ? orig.map(cloneOne) : cloneOne(orig);
     };
 
+    const unavailable = (original: THREE.Material | THREE.Material[], status: "held" | "booked") => {
+      const adapt = (material: THREE.Material) => {
+        if (!(material instanceof THREE.MeshStandardMaterial) || !material.name.startsWith("Golden lounge")) {
+          return statusMaterials[status];
+        }
+        const cache = unavailableGoldCacheRef.current;
+        const variants = cache.get(material) ?? {};
+        if (!variants[status]) {
+          const clone = material.clone();
+          clone.color.multiplyScalar(status === "booked" ? 0.34 : 0.60);
+          clone.roughness = Math.max(0.72, clone.roughness);
+          variants[status] = clone;
+          cache.set(material, variants);
+        }
+        return variants[status];
+      };
+      return Array.isArray(original) ? original.map(adapt) : adapt(original);
+    };
+
     const selectedSet = new Set(selectedSeatIds);
     seatMeshMapRef.current.forEach((entries, seatId) => {
       for (const { mesh, origMaterial } of entries) {
         if (selectedSet.has(seatId)) {
           mesh.material = getVariantMaterial(origMaterial, "selected");
         } else if (bookedSeatIds.has(seatId)) {
-          mesh.material = statusMaterials.booked;
+          mesh.material = unavailable(origMaterial, "booked");
         } else if (heldSeatIds.has(seatId)) {
-          mesh.material = statusMaterials.held;
+          mesh.material = unavailable(origMaterial, "held");
         } else if (hoveredSeatId === seatId) {
           mesh.material = getVariantMaterial(origMaterial, "hovered");
         } else {
@@ -972,87 +949,13 @@ function AuditoriumContent({
     }
   });
 
-  // Calibrated Three.js lights derived from lights.json (consolidated on integrated/low-power GPUs)
-  const keyLights = useMemo(() => {
-    const sampled = isLowPowerGpu
-      ? exportedLights.filter((_, idx) => idx % 7 === 0).slice(0, 4)
-      : exportedLights.filter((_, idx) => idx % 2 === 0).slice(0, 14);
-    const wattsScale = isLowPowerGpu ? 2.2 : 1;
-    return sampled.map((l, idx) => ({
-      key: `${l.name}-${idx}`,
-      position: l.position,
-      color: new THREE.Color(
-        l.color_linear[0],
-        l.color_linear[1],
-        l.color_linear[2]
-      ),
-      baseWatts: l.blender_energy_watts * wattsScale,
-    }));
-  }, [exportedLights, isLowPowerGpu]);
-
-  // Smooth GSAP lighting preset transitions (Booking Mode <-> Seat Preview Mode)
-  useEffect(() => {
-    const preset = LIGHTING_PRESETS[lightingMode];
-    const targetScene = threeSceneRef.current;
-    const dur = reducedMotion ? 0 : 0.9;
-
-    const applyKeyLights = () => {
-      keyLightRefs.current.forEach((light, idx) => {
-        const meta = keyLights[idx];
-        if (!light || !meta) return;
-        light.intensity = Math.min(
-          46,
-          Math.max(4, meta.baseWatts * lightingScaleRef.current.keyMult)
-        );
-      });
-    };
-
-    if (dur === 0) {
-      if (ambientLightRef.current) ambientLightRef.current.intensity = preset.ambient;
-      if (hemiLightRef.current) hemiLightRef.current.intensity = preset.hemi;
-      if (overheadFrontRef.current) overheadFrontRef.current.intensity = preset.overhead;
-      if (overheadRearRef.current) overheadRearRef.current.intensity = preset.overhead;
-      if (screenBounceRef.current) screenBounceRef.current.intensity = preset.screenBounce;
-      targetScene.environmentIntensity = preset.env;
-      lightingScaleRef.current.keyMult = preset.keyMult;
-      applyKeyLights();
-      return;
-    }
-
-    if (ambientLightRef.current) {
-      gsap.to(ambientLightRef.current, { intensity: preset.ambient, duration: dur, ease: "power2.inOut" });
-    }
-    if (hemiLightRef.current) {
-      gsap.to(hemiLightRef.current, { intensity: preset.hemi, duration: dur, ease: "power2.inOut" });
-    }
-    if (overheadFrontRef.current) {
-      gsap.to(overheadFrontRef.current, { intensity: preset.overhead, duration: dur, ease: "power2.inOut" });
-    }
-    if (overheadRearRef.current) {
-      gsap.to(overheadRearRef.current, { intensity: preset.overhead, duration: dur, ease: "power2.inOut" });
-    }
-    if (screenBounceRef.current) {
-      gsap.to(screenBounceRef.current, { intensity: preset.screenBounce, duration: dur, ease: "power2.inOut" });
-    }
-    gsap.to(targetScene, { environmentIntensity: preset.env, duration: dur, ease: "power2.inOut" });
-    gsap.to(lightingScaleRef.current, {
-      keyMult: preset.keyMult,
-      duration: dur,
-      ease: "power2.inOut",
-      onUpdate: applyKeyLights,
-    });
-  }, [lightingMode, keyLights, reducedMotion]);
-
   useEffect(() => {
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     const sceneTarget = threeSceneRef.current;
-    const lights = [ambientLightRef.current, hemiLightRef.current, overheadFrontRef.current,
-      overheadRearRef.current, screenBounceRef.current, ...keyLightRefs.current];
-    const scale = lightingScaleRef.current;
     const owned = scene.userData.ownedMaterials as THREE.Material[];
     return () => {
-      gsap.killTweensOf([cam, cam.position, sceneTarget, scale, ...lights.filter(Boolean)]);
+      gsap.killTweensOf([cam, cam.position, sceneTarget]);
       if (ctrl) gsap.killTweensOf(ctrl.target);
       owned.forEach(m => m.dispose());
       document.body.style.cursor = "auto";
@@ -1103,63 +1006,7 @@ function AuditoriumContent({
     <>
       <color attach="background" args={["#0B090A"]} />
       <fogExp2 attach="fog" args={["#0B090A", 0.0085]} />
-      <ambientLight ref={ambientLightRef} intensity={LIGHTING_PRESETS.booking.ambient} color="#2d141c" />
-      <hemisphereLight
-        ref={hemiLightRef}
-        args={["#f5d7b0", "#12060a", LIGHTING_PRESETS.booking.hemi]}
-      />
-
-      {/* Warm auditorium wall & ceiling washes from lights.json */}
-      {keyLights.map((l, idx) => (
-        <pointLight
-          key={l.key}
-          ref={(el) => {
-            keyLightRefs.current[idx] = el;
-          }}
-          position={l.position}
-          color={l.color}
-          intensity={Math.min(46, Math.max(12, l.baseWatts * LIGHTING_PRESETS.booking.keyMult))}
-          distance={isLowPowerGpu ? 28 : 22}
-          decay={1.85}
-        />
-      ))}
-
-      {/* Warm architectural overhead seating pools */}
-      <pointLight
-        ref={overheadFrontRef}
-        position={[0, 9.2, -9.5]}
-        color="#ffdcb4"
-        intensity={LIGHTING_PRESETS.booking.overhead}
-        distance={24}
-        decay={1.9}
-      />
-      <pointLight
-        ref={overheadRearRef}
-        position={[0, 9.2, -19.5]}
-        color="#ffdcb4"
-        intensity={LIGHTING_PRESETS.booking.overhead}
-        distance={24}
-        decay={1.9}
-      />
-
-      {/* Dedicated Champagne Brass accent wash over Royal Sofa & VIP Lounge row */}
-      <pointLight
-        position={[0, 5.2, -22.8]}
-        color="#C6A36B"
-        intensity={lightingMode === "booking" ? 11 : 2.2}
-        distance={14}
-        decay={1.9}
-      />
-
-      {/* Subtle screen bounce illumination onto front rows */}
-      <pointLight
-        ref={screenBounceRef}
-        position={[0, 5.2, -3.5]}
-        color="#f7efe6"
-        intensity={LIGHTING_PRESETS.booking.screenBounce}
-        distance={24}
-        decay={2}
-      />
+      <GoldenLoungeLighting mode={lightingMode} reducedMotion={reducedMotion} videoRef={videoRef} />
 
       <primitive
         object={scene}

@@ -42,7 +42,6 @@ import {
 import type {
   CameraPreset,
   CameraSample,
-  ExportedLight,
   LightingMode,
 } from "@/components/theatre/AuditoriumScene";
 import { AccessibleSeatMap } from "@/components/theatre/AccessibleSeatMap";
@@ -108,7 +107,6 @@ function BookExperienceInner() {
   // Theatre JSON datasets
   const [seats, setSeats] = useState<EnrichedSeat[]>([]);
   const [cameraSamples, setCameraSamples] = useState<CameraSample[]>([]);
-  const [exportedLights, setExportedLights] = useState<ExportedLight[]>([]);
   const [assetsLoaded, setAssetsLoaded] = useState(false);
   const [seatMapFailed, setSeatMapFailed] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
@@ -390,7 +388,7 @@ function BookExperienceInner() {
     customerEmail?: string;
   } | null>(null);
 
-  // Load seats.json, camera_path.json, lights.json
+  // Load seats.json and camera_path.json
   useEffect(() => {
     const controller = new AbortController();
     const load = async (name: string) => {
@@ -399,8 +397,8 @@ function BookExperienceInner() {
       return response.json();
     };
 
-    Promise.allSettled([load("seats"), load("camera_path"), load("lights")])
-      .then(([seatsResult, cameraResult, lightsResult]) => {
+    Promise.allSettled([load("seats"), load("camera_path")])
+      .then(([seatsResult, cameraResult]) => {
         if (controller.signal.aborted) return;
         if (seatsResult.status === "fulfilled" && Array.isArray(seatsResult.value.seats)) {
           setSeats((seatsResult.value.seats as RawSeatRecord[]).map(enrichSeat));
@@ -413,9 +411,6 @@ function BookExperienceInner() {
           setCameraSamples(samples);
         } else {
           setSkipEntrance(true);
-        }
-        if (lightsResult.status === "fulfilled" && Array.isArray(lightsResult.value.lights)) {
-          setExportedLights(lightsResult.value.lights);
         }
         setAssetsLoaded(true);
       });
@@ -835,7 +830,6 @@ function BookExperienceInner() {
                   onSceneReady={handleSceneReady}
                   onWebGLError={handleWebGLError}
                   cameraSamples={cameraSamples}
-                  exportedLights={exportedLights}
                 />
               </Suspense>
             </WebGLErrorBoundary>
