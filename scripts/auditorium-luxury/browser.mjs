@@ -97,7 +97,7 @@ try {
 
     const toggle = page.getByRole("button", { name: "Switch to 2D seat map" });
     await toggle.click();
-    const seats = page.locator('button[aria-pressed][title*="?"]');
+    const seats = page.locator('button[aria-pressed][title]');
     assert.equal(await seats.count(), 250);
     const upper = page.locator('button[aria-pressed][title^="B2-"]:not([disabled])').first();
     const royal = page.locator('button[aria-pressed][title*="Royal Sofa"]:not([disabled])').first();
