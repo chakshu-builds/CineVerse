@@ -6,7 +6,7 @@ import { OrbitControls, useGLTF } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { attachVideoStream } from "@/lib/client/videoStream";
+import { attachVideoStream, type VideoStream } from "@/lib/client/videoStream";
 import { SeatContactShadows } from "./SeatContactShadows";
 import { GoldenLoungeLighting } from "./GoldenLoungeLighting";
 import { createSeatInstances, intersectedSeat } from "./seatInstances";
@@ -64,6 +64,7 @@ const PRESET_VIEWS: Record<
 type AuditoriumContentProps = Omit<AuditoriumSceneProps, "onWebGLError">;
 
 function AuditoriumContent({
+  visible,
   hlsStreamSrc,
   seatsById,
   selectedSeatIds,
@@ -133,6 +134,8 @@ function AuditoriumContent({
     lightingModeRef.current = lightingMode;
   }, [lightingMode]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const projectionStreamRef = useRef<{ stream: VideoStream; play: () => void } | null>(null);
+  const projectionVisibleRef = useRef(visible);
   const isMutedRef = useRef(isMuted);
   const onMuteStateChangeRef = useRef(onMuteStateChange);
   useEffect(() => {
@@ -142,7 +145,7 @@ function AuditoriumContent({
     isMutedRef.current = isMuted;
     if (videoRef.current) {
       videoRef.current.muted = isMuted;
-      if (!isMuted) {
+      if (!isMuted && projectionVisibleRef.current && !document.hidden) {
         videoRef.current.volume = 0.8;
         videoRef.current.play().catch(() => {});
       }
@@ -434,13 +437,8 @@ function AuditoriumContent({
     };
     video.addEventListener("loadedmetadata", applyCoverAspect);
 
-    const screenMat = new THREE.MeshStandardMaterial({
+    const screenMat = new THREE.MeshBasicMaterial({
       map: videoTexture,
-      emissiveMap: videoTexture,
-      emissive: new THREE.Color("#ffffff"),
-      emissiveIntensity: 1.08,
-      roughness: 0.92,
-      metalness: 0.0,
       toneMapped: false,
     });
     screenObj.material = screenMat;
@@ -455,7 +453,7 @@ function AuditoriumContent({
 
     let unlockListenerAttached = false;
     const unlockAudioOnGesture = () => {
-      if (disposed || isMutedRef.current) return;
+      if (disposed || isMutedRef.current || !projectionVisibleRef.current || document.hidden) return;
       video.muted = false;
       video.volume = 0.8;
       video.play().catch(() => {});
@@ -463,13 +461,14 @@ function AuditoriumContent({
     };
 
     const startPlayback = async () => {
-      if (disposed) return;
+      if (disposed || !projectionVisibleRef.current || document.hidden) return;
       applyCoverAspect();
       try {
         video.muted = isMutedRef.current;
         video.volume = 0.8;
         await video.play();
       } catch {
+        if (disposed || !projectionVisibleRef.current || document.hidden) return;
         // Browser blocked unmuted autoplay: play muted and unlock on first user pointer gesture
         video.muted = true;
         onMuteStateChangeRef.current?.(true);
@@ -485,9 +484,13 @@ function AuditoriumContent({
     // Safety timeout so scene always reveals even if stream buffers slowly
     const safetyTimer = window.setTimeout(notifyReady, 3500);
 
-    const stream = attachVideoStream(video, hlsStreamSrc, startPlayback, notifyReady);
+    const stream = attachVideoStream(video, hlsStreamSrc, startPlayback, notifyReady, {
+      maxHeight: isLowPowerGpu ? 480 : 720,
+      initiallySuspended: !projectionVisibleRef.current || document.hidden,
+    });
+    projectionStreamRef.current = { stream, play: () => { void startPlayback(); } };
     const onVisibility = () => {
-      if (document.hidden) stream.suspend();
+      if (document.hidden || !projectionVisibleRef.current) stream.suspend();
       else { stream.resume(); void startPlayback(); }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -497,18 +500,26 @@ function AuditoriumContent({
       window.clearTimeout(safetyTimer);
       window.removeEventListener("pointerdown", unlockAudioOnGesture);
       video.removeEventListener("loadedmetadata", applyCoverAspect);
-      video.removeEventListener("loadeddata", startPlayback);
+      projectionStreamRef.current = null;
       videoRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
       stream.dispose();
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
       videoTexture.dispose();
       screenMat.dispose();
       screenObj.material = origScreenMat;
     };
-  }, [scene, hlsStreamSrc, onSceneReady]);
+  }, [scene, hlsStreamSrc, onSceneReady, isLowPowerGpu]);
+
+  useEffect(() => {
+    projectionVisibleRef.current = visible;
+    const projection = projectionStreamRef.current;
+    if (!projection) return;
+    if (!visible || document.hidden) projection.stream.suspend();
+    else {
+      projection.stream.resume();
+      projection.play();
+    }
+  }, [visible]);
 
   // Handle skipEntrance or reducedMotion immediately
   useEffect(() => {

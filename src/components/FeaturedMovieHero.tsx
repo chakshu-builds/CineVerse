@@ -142,7 +142,7 @@ export function FeaturedMovieHero() {
 
       hlsRefs.current[layerIdx] = attachVideoStream(video, streamSrc, fireReadyOnce, () => {
         if (myTransitionId === transitionIdRef.current) onFatalError();
-      });
+      }, { initiallySuspended: document.hidden });
     },
     []
   );
@@ -174,7 +174,6 @@ export function FeaturedMovieHero() {
       myTransitionId,
       () => {
         if (myTransitionId !== transitionIdRef.current) return;
-        v0.currentTime = 0;
         v0.muted = false;
         v0.play().catch((err) => {
           if (myTransitionId !== transitionIdRef.current || err?.name === "AbortError") return;
@@ -234,9 +233,12 @@ export function FeaturedMovieHero() {
     const activeVid = videoRefs.current[activeLayerRef.current];
     if (!activeVid || reducedMotion) return;
 
+    const stream = hlsRefs.current[activeLayerRef.current];
     if (motionPaused || document.hidden) {
+      stream?.suspend();
       activeVid.pause();
     } else {
+      stream?.resume();
       activeVid.play().catch((err) => {
         if (err?.name !== "AbortError") {
           setAutoplayFailed(true);
@@ -251,11 +253,16 @@ export function FeaturedMovieHero() {
       const activeVid = videoRefs.current[activeLayerRef.current];
       if (!activeVid || reducedMotion) return;
       if (document.hidden) {
-        hlsRefs.current[activeLayerRef.current]?.suspend();
+        hlsRefs.current.forEach((stream) => stream?.suspend());
         activeVid.pause();
       } else if (!motionPausedRef.current) {
-        hlsRefs.current[activeLayerRef.current]?.resume();
-        activeVid.play().catch(() => {});
+        const incomingIdx = activeLayerRef.current === 0 ? 1 : 0;
+        const incoming = hlsRefs.current[incomingIdx];
+        if (incoming) incoming.resume();
+        else {
+          hlsRefs.current[activeLayerRef.current]?.resume();
+          activeVid.play().catch(() => {});
+        }
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
@@ -353,6 +360,7 @@ export function FeaturedMovieHero() {
       if (!incomingVid || !outgoingVid || !incomingWrap || !outgoingWrap) return;
 
       outgoingVid.muted = true;
+      hlsRefs.current[outgoingIdx]?.suspend();
       gsap.killTweensOf([outgoingWrap, incomingWrap, transitionArtworkRef.current]);
 
       attachStreamToLayer(
@@ -363,14 +371,16 @@ export function FeaturedMovieHero() {
         () => {
           if (myTransitionId !== transitionIdRef.current) return;
 
-          incomingVid.currentTime = 0;
-
           const startCrossfade = () => {
             if (myTransitionId !== transitionIdRef.current) return;
 
             outgoingVid.muted = true;
-            incomingVid.muted = false;
             activeLayerRef.current = incomingIdx;
+            if (motionPausedRef.current || document.hidden) {
+              hlsRefs.current[incomingIdx]?.suspend();
+            } else {
+              incomingVid.muted = false;
+            }
             gsap.set(incomingWrap, { zIndex: 2, opacity: 1 });
             gsap.set(outgoingWrap, { zIndex: 1, opacity: 0 });
 
@@ -388,20 +398,9 @@ export function FeaturedMovieHero() {
               setTransitioningMovie(false);
             }
 
-            gsap.to(outgoingWrap, {
-              opacity: 0,
-              duration: 0.68,
-              ease: "power2.inOut",
-              onComplete: () => {
-                if (myTransitionId !== transitionIdRef.current) return;
-                outgoingVid.pause();
-                destroyHlsInstance(hlsRefs.current[outgoingIdx]);
-                hlsRefs.current[outgoingIdx] = null;
-                outgoingVid.removeAttribute("src");
-                outgoingVid.load();
-                gsap.set(outgoingWrap, { zIndex: 0 });
-              },
-            });
+            destroyHlsInstance(hlsRefs.current[outgoingIdx]);
+            hlsRefs.current[outgoingIdx] = null;
+            gsap.set(outgoingWrap, { zIndex: 0 });
           };
 
           if (motionPausedRef.current) {
