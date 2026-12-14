@@ -30,7 +30,7 @@ export const FEATURED_MOVIES: FeaturedMovie[] = [
     genre: "Sci-Fi · Action",
     availability: "upcoming",
     backdropSrc: "/videos/doomsday-fallback.webp",
-    hlsStreamSrc: "/streams/doomsday/master.m3u8",
+    hlsStreamSrc: "/streams/doomsday/master.m3u8?v=360",
     titleTracking: "0.04em",
   },
   {
@@ -45,7 +45,7 @@ export const FEATURED_MOVIES: FeaturedMovie[] = [
     genre: "Mythological · Epic",
     availability: "upcoming",
     backdropSrc: "/videos/ramayana-fallback.webp",
-    hlsStreamSrc: "/streams/ramayana/master.m3u8",
+    hlsStreamSrc: "/streams/ramayana/master.m3u8?v=360",
     titleTracking: "0.08em",
   },
   {
@@ -61,7 +61,7 @@ export const FEATURED_MOVIES: FeaturedMovie[] = [
     availability: "screening",
     backdropSrc: "/videos/king-fallback.webp",
     cardSrc: "/videos/king-card.webp",
-    hlsStreamSrc: "/streams/king/master.m3u8",
+    hlsStreamSrc: "/streams/king/master.m3u8?v=360",
     titleTracking: "0.08em",
   },
 ];
