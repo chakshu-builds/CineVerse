@@ -104,7 +104,7 @@ function AuditoriumContent({
     return cloned;
   }, [cachedScene]);
   const instancesRef = useRef<ReturnType<typeof createSeatInstances> | null>(null);
-  const { camera, gl, scene: threeScene, setDpr } = useThree();
+  const { camera, gl, scene: threeScene, setDpr, invalidate } = useThree();
   const isLowPowerGpu = useMemo(() => {
     try {
       const ctx = gl.getContext();
@@ -156,6 +156,7 @@ function AuditoriumContent({
   const perfRef = useRef({ frames: 0, lastTime: 0 });
   const qualityRef = useRef({ low: 0, high: 0, samples: 0 });
   const lookVelRef = useRef({ yaw: 0, pitch: 0 });
+  const lookUntilRef = useRef(0);
 
   useEffect(() => {
     cameraRef.current = camera;
@@ -433,9 +434,38 @@ function AuditoriumContent({
         videoTexture.repeat.set(repeatX, 1);
         videoTexture.offset.set((1 - repeatX) / 2, 0);
       }
-      videoTexture.needsUpdate = true;
+      // Offset and repeat update the UV transform. VideoTexture owns video uploads.
     };
     video.addEventListener("loadedmetadata", applyCoverAspect);
+
+    // Three.js registers its frame callback when VideoTexture is constructed. This
+    // observer schedules a scene render without uploading the same video frame again.
+    let frameHandle = 0;
+    let fallbackHandle = 0;
+    let lastFrame = -1;
+    const shouldRender = () => projectionVisibleRef.current && !document.hidden
+      && lightingModeRef.current === "preview";
+    if (typeof video.requestVideoFrameCallback === "function") {
+      const frame = () => {
+        if (shouldRender()) invalidate();
+        frameHandle = video.requestVideoFrameCallback(frame);
+      };
+      frameHandle = video.requestVideoFrameCallback(frame);
+    } else {
+      const tick = () => {
+        if (shouldRender() && !video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          const time = video.currentTime;
+          if (time !== lastFrame) {
+            lastFrame = time;
+            invalidate();
+          }
+        }
+        fallbackHandle = requestAnimationFrame(tick);
+      };
+      fallbackHandle = requestAnimationFrame(tick);
+    }
+    const renderSeek = () => invalidate();
+    video.addEventListener("seeked", renderSeek);
 
     const screenMat = new THREE.MeshBasicMaterial({
       map: videoTexture,
@@ -500,6 +530,9 @@ function AuditoriumContent({
       window.clearTimeout(safetyTimer);
       window.removeEventListener("pointerdown", unlockAudioOnGesture);
       video.removeEventListener("loadedmetadata", applyCoverAspect);
+      video.removeEventListener("seeked", renderSeek);
+      if (frameHandle) video.cancelVideoFrameCallback(frameHandle);
+      if (fallbackHandle) cancelAnimationFrame(fallbackHandle);
       projectionStreamRef.current = null;
       videoRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
@@ -508,7 +541,7 @@ function AuditoriumContent({
       screenMat.dispose();
       screenObj.material = origScreenMat;
     };
-  }, [scene, hlsStreamSrc, onSceneReady, isLowPowerGpu]);
+  }, [scene, hlsStreamSrc, onSceneReady, isLowPowerGpu, invalidate]);
 
   useEffect(() => {
     projectionVisibleRef.current = visible;
@@ -569,6 +602,7 @@ function AuditoriumContent({
       if (lightingModeRef.current !== "preview") ctrl.update();
       ctrl.enabled = lightingModeRef.current !== "preview";
       isAnimatingCameraRef.current = false;
+      invalidate();
       return;
     }
 
@@ -580,6 +614,7 @@ function AuditoriumContent({
       ease: "power3.inOut",
       onUpdate: () => {
         cam.lookAt(ctrl.target);
+        invalidate();
       },
     });
 
@@ -591,9 +626,11 @@ function AuditoriumContent({
       ease: "power3.inOut",
       onUpdate: () => {
         cam.lookAt(ctrl.target);
+        invalidate();
       },
       onComplete: () => {
         cam.lookAt(ctrl.target);
+        invalidate();
         if (lightingModeRef.current !== "preview") ctrl.update();
         ctrl.enabled = lightingModeRef.current !== "preview";
         isAnimatingCameraRef.current = false;
@@ -604,7 +641,7 @@ function AuditoriumContent({
       fov,
       duration: durationSec,
       ease: "power3.inOut",
-      onUpdate: () => persp.updateProjectionMatrix(),
+      onUpdate: () => { persp.updateProjectionMatrix(); invalidate(); },
     });
   };
 
@@ -660,6 +697,10 @@ function AuditoriumContent({
     };
     let lastX = 0;
     let lastY = 0;
+    const requestLook = () => {
+      lookUntilRef.current = performance.now() + 250;
+      invalidate();
+    };
 
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.button !== 2) return;
@@ -696,6 +737,7 @@ function AuditoriumContent({
           if (cam instanceof THREE.PerspectiveCamera && previousDistance > 0 && distance > 0) {
             cam.fov = THREE.MathUtils.clamp(cam.fov * previousDistance / distance, 32, 68);
             cam.updateProjectionMatrix();
+            requestLook();
           }
           lookVelRef.current = { yaw: 0, pitch: 0 };
           return;
@@ -726,6 +768,7 @@ function AuditoriumContent({
       euler.x = THREE.MathUtils.clamp(euler.x + dPitch, -1.05, 1.2);
       euler.z = 0;
       cam.quaternion.setFromEuler(euler);
+      requestLook();
     };
 
     const onUp = (e: PointerEvent) => {
@@ -742,7 +785,8 @@ function AuditoriumContent({
       } catch {
         // Ignore
       }
-      document.body.style.cursor = "grab";
+      onHoverSeat(null);
+    document.body.style.cursor = "grab";
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -759,6 +803,7 @@ function AuditoriumContent({
       if (e.ctrlKey && cam instanceof THREE.PerspectiveCamera) {
         cam.fov = THREE.MathUtils.clamp(cam.fov + e.deltaY * 0.03, 32, 68);
         cam.updateProjectionMatrix();
+        requestLook();
         return;
       }
 
@@ -771,6 +816,7 @@ function AuditoriumContent({
       }
       euler.z = 0;
       cam.quaternion.setFromEuler(euler);
+      requestLook();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -791,6 +837,7 @@ function AuditoriumContent({
       e.preventDefault();
       euler.z = 0;
       cam.quaternion.setFromEuler(euler);
+      requestLook();
     };
 
     document.body.style.cursor = "grab";
@@ -810,7 +857,7 @@ function AuditoriumContent({
       window.removeEventListener("pointercancel", onUp);
       dom.removeEventListener("keydown", onKeyDown);
     };
-  }, [gl, lightingMode]);
+  }, [gl, lightingMode, invalidate, onHoverSeat]);
 
   // Trigger camera preset changes
   useEffect(() => {
@@ -910,6 +957,7 @@ function AuditoriumContent({
         cam.quaternion.setFromEuler(euler);
         lookVelRef.current.yaw *= 0.86;
         lookVelRef.current.pitch *= 0.86;
+        invalidate();
       }
       return;
     }
@@ -927,18 +975,22 @@ function AuditoriumContent({
     if (perfRef.current.lastTime === 0) {
       perfRef.current.lastTime = now;
     }
+    const preview = lightingModeRef.current === "preview";
+    // A stationary 24 fps projection is healthy. Only adapt resolution based
+    // on render throughput when the camera actually asks for continuous frames.
+    const responsive = !preview || now < lookUntilRef.current;
     perfRef.current.frames += 1;
     if (now - perfRef.current.lastTime >= 1000) {
       const fps = Math.round((perfRef.current.frames * 1000) / (now - perfRef.current.lastTime));
       const quality = qualityRef.current;
       quality.samples++;
-      quality.low = fps < 28 ? quality.low + 1 : 0;
-      quality.high = fps > 55 ? quality.high + 1 : 0;
+      quality.low = responsive && fps < (preview ? 43 : 28) ? quality.low + 1 : 0;
+      quality.high = responsive && fps > 55 ? quality.high + 1 : 0;
       // Ignore shader compilation/tour startup. Adjust pixel density only, never
       // seat geometry, PBR materials, camera positions or the calibrated lights.
       if (quality.samples > 4 && !document.hidden) {
         const current = gl.getPixelRatio();
-        const minDpr = isLowPowerGpu ? 0.65 : 0.85;
+        const minDpr = isLowPowerGpu ? (preview ? 0.60 : 0.65) : 0.85;
         if (quality.low >= 2 && current > minDpr) {
           setDpr(Math.max(minDpr, Number((current - 0.15).toFixed(2)))); quality.low = 0;
         } else if (quality.high >= 12 && current < Math.min(devicePixelRatio, 1.75)) {
@@ -1023,8 +1075,8 @@ function AuditoriumContent({
 
       <primitive
         object={scene}
-        onPointerMove={handlePointerMove}
-        onPointerOut={handlePointerOut}
+        onPointerMove={lightingMode === "booking" ? handlePointerMove : undefined}
+        onPointerOut={lightingMode === "booking" ? handlePointerOut : undefined}
         onClick={handleClick}
       />
 
@@ -1070,7 +1122,7 @@ export const AuditoriumScene = React.memo(function AuditoriumScene(props: Audito
     >
       <Canvas
         dpr={[1, 1.75]}
-        frameloop={props.visible ? "always" : "never"}
+        frameloop={!props.visible ? "never" : props.lightingMode === "preview" ? "demand" : "always"}
         camera={{ position: [0, 5.7, -22], fov: 49.4, near: 0.15, far: 90 }}
         gl={{
           antialias: true,
