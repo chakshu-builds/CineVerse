@@ -62,7 +62,7 @@ export function GoldenLoungeLighting({
       sample.frame = -1;
     }
     sample.elapsed += delta;
-    if (!video || video.readyState < 2 || sample.inaccessible) {
+    if (!video || video.readyState < 2 || sample.inaccessible || mode === "booking") {
       sample.color.copy(SCREEN_WHITE);
       sample.brightness = 1;
     } else if (sample.elapsed >= SAMPLE_INTERVAL && video.currentTime !== sample.frame) {
@@ -91,7 +91,7 @@ export function GoldenLoungeLighting({
           const luminance = (red * 0.2126 + green * 0.7152 + blue * 0.0722) * scale;
           const peak = Math.max(red, green, blue, 1);
           sample.color.setRGB(red / peak, green / peak, blue / peak, THREE.SRGBColorSpace)
-            .lerp(SCREEN_WHITE, mode === "preview" ? 0.68 : 0.86);
+            .lerp(SCREEN_WHITE, 0.68);
           sample.brightness = THREE.MathUtils.clamp(0.58 + luminance, 0.65, 1.28);
         }
       } catch {

@@ -7,6 +7,7 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { attachVideoStream } from "@/lib/client/videoStream";
+import { SeatContactShadows } from "./SeatContactShadows";
 import { GoldenLoungeLighting } from "./GoldenLoungeLighting";
 import { createSeatInstances, intersectedSeat } from "./seatInstances";
 import gsap from "gsap";
@@ -237,7 +238,7 @@ function AuditoriumContent({
         if (m.metalness > 0.4) {
           // Champagne brass cupholders & railings
           m.roughness = Math.max(0.32, m.roughness);
-          m.envMapIntensity = 0.92;
+          m.envMapIntensity = 0.75;
         } else if (m.sheen > 0) {
           if (isLowPowerGpu) {
             // Preserve exact velvet tone without costly per-pixel Charlie sheen BRDF on integrated GPUs
@@ -246,8 +247,8 @@ function AuditoriumContent({
             m.envMapIntensity = 0.85;
           } else {
             // Luxury burgundy velvet upholstery with visible stitching & soft grazing sheen
-            m.sheen = Math.max(0.8, m.sheen);
-            m.sheenRoughness = 0.58;
+            m.sheen = Math.min(0.56, m.sheen);
+            m.sheenRoughness = 0.72;
             m.envMapIntensity = 0.75;
           }
         } else {
@@ -257,7 +258,7 @@ function AuditoriumContent({
       } else if (m instanceof THREE.MeshStandardMaterial) {
         if (m.metalness > 0.4) {
           m.roughness = Math.max(0.32, m.roughness);
-          m.envMapIntensity = 0.92;
+          m.envMapIntensity = 0.75;
         } else {
           m.envMapIntensity = 0.65;
         }
@@ -1007,6 +1008,7 @@ function AuditoriumContent({
       <color attach="background" args={["#0B090A"]} />
       <fogExp2 attach="fog" args={["#0B090A", 0.0085]} />
       <GoldenLoungeLighting mode={lightingMode} reducedMotion={reducedMotion} videoRef={videoRef} />
+      <SeatContactShadows key={seatsById.size} seatsById={seatsById} />
 
       <primitive
         object={scene}

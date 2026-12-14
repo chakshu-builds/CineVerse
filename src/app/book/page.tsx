@@ -1,6 +1,7 @@
 "use client";
 
 import { CineVerseLogo } from "@/components/CineVerseLogo";
+import { AuditoriumTooltip } from "@/components/theatre/AuditoriumTooltip";
 
 import React, {
   Suspense,
@@ -871,14 +872,7 @@ function BookExperienceInner() {
 
       {/* Compact Contextual Hover Tooltip */}
       {hoveredSeatId && hoverPos && seatsById.get(hoveredSeatId) && viewMode === "3d" && (
-        <div
-          role="tooltip"
-          className="pointer-events-none fixed z-40 rounded-md border border-[#350B1B] bg-[#0D090B]/92 px-3 py-2 shadow-lg backdrop-blur-md"
-          style={{
-            left: Math.min(hoverPos.x + 14, typeof window !== "undefined" ? window.innerWidth - 210 : hoverPos.x + 14),
-            top: Math.max(76, hoverPos.y - 54),
-          }}
-        >
+        <AuditoriumTooltip point={hoverPos}>
           {(() => {
             const s = seatsById.get(hoveredSeatId)!;
             const isBooked = bookedSeatIds.has(s.id);
@@ -913,7 +907,7 @@ function BookExperienceInner() {
               </div>
             );
           })()}
-        </div>
+        </AuditoriumTooltip>
       )}
 
         </div>
@@ -922,7 +916,7 @@ function BookExperienceInner() {
       {(activeInspectedSeat || bookingSummary.seats.length > 0 || confirmedTicket) && (
         <aside
           aria-label="Seat Information and Booking"
-          className="booking-panel border-[#F7F3EE]/[.12] bg-[#120B0E]"
+          className="booking-panel border-[#e6c48c]/[.14]"
         >
           <div className="booking-panel-content p-4 sm:p-5" tabIndex={0} role="region" aria-label="Booking details">
           {confirmedTicket ? (
@@ -1004,12 +998,8 @@ function BookExperienceInner() {
             </div>
           ) : (
             <>
-              <p className="mb-2 text-[10px] font-semibold tracking-[0.16em] text-[#C6A36B] uppercase">
-                {selectedMovie.title}
-              </p>
-
               {activeInspectedSeat && (
-                <>
+                <section aria-label="Inspected seat" className="booking-seat-card rounded-xl border border-[#e6c48c]/[.16] p-3.5 sm:p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <span className="inline-block rounded-full bg-[#6F1230]/35 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.14em] text-[#C6A36B] uppercase">
@@ -1023,7 +1013,9 @@ function BookExperienceInner() {
                       </h2>
                       <p className="mt-1 text-[11px] text-[#B5A5AB]">
                         Row {activeInspectedSeat.row} ·{" "}
-                        {activeInspectedSeat.deck === "balcony" ? "Balcony" : "Main Floor"}
+                        {activeInspectedSeat.row === "B2"
+                          ? "Upper balcony lounge"
+                          : activeInspectedSeat.deck === "balcony" ? "Balcony" : "Main Floor"}
                         {activeInspectedSeat.sofaPairLabel
                           ? ` · ${activeInspectedSeat.sofaPairLabel}`
                           : ""}
@@ -1067,11 +1059,11 @@ function BookExperienceInner() {
                       )}
                     </button>
                   </div>
-                </>
+                </section>
               )}
 
               {/* Restored Calendar Strip, Date Picker, Showtime, Cinema/Auditorium & Language */}
-              <div className="mt-4 space-y-2.5 border-t border-[#F7F3EE]/10 pt-3.5">
+              <div className="booking-screening-card mt-3 space-y-2.5 rounded-xl border border-[#F7F3EE]/10 p-3.5 sm:p-4">
                 <div className="flex items-center gap-1.5">
                   <div className="grid flex-1 grid-cols-5 gap-1">
                     {calendarDays.map((day) => {
