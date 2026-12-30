@@ -1,0 +1,65 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { getMovieBySlugOrId } from "@/features/movies/catalogue";
+import { ShowtimesView } from "@/features/showtimes/ShowtimesView";
+import {
+  generateNextSevenIstDates,
+  getIstNowParts,
+  isScreeningExpired,
+} from "@/features/showtimes/showtimeUtils";
+import { getScreeningsForMovie } from "@/services/screeningsService";
+
+export const dynamic = "force-dynamic";
+
+interface ShowtimesPageProps {
+  params: Promise<{ slug: string }>;
+}
+
+export async function generateMetadata({
+  params,
+}: ShowtimesPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const movie = getMovieBySlugOrId(slug);
+  if (!movie) {
+    return { title: "Showtimes Not Found — CineVerse" };
+  }
+  return {
+    title: `${movie.title} Showtimes — CineVerse`,
+    description: `Select a cinema and showtime for ${movie.title} on CineVerse.`,
+  };
+}
+
+export default async function ShowtimesPage({ params }: ShowtimesPageProps) {
+  const { slug } = await params;
+  const movie = getMovieBySlugOrId(slug);
+
+  if (!movie) {
+    notFound();
+  }
+
+  const dates = generateNextSevenIstDates();
+  const nowParts = getIstNowParts();
+
+  const screenings = getScreeningsForMovie(movie);
+  const initialLoadError = false;
+
+  const firstDateWithShow =
+    dates.find((d) =>
+      screenings.some(
+        (s) =>
+          s.screeningDate === d.iso &&
+          !isScreeningExpired(s.screeningDate, s.showtime, nowParts)
+      )
+    )?.iso ?? dates[0].iso;
+
+  return (
+    <ShowtimesView
+      movie={movie}
+      dates={dates}
+      initialScreenings={screenings}
+      initialDate={firstDateWithShow}
+      initialLoadError={initialLoadError}
+      cityLabel="Mumbai"
+    />
+  );
+}

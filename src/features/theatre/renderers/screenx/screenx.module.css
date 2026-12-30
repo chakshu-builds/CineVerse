@@ -1,0 +1,39 @@
+.card > div {
+  width: min(316px, calc(100% - 32px));
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.card h3 {
+  font-family: var(--font-sans, system-ui), sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum", "tnum";
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: .015em;
+}
+.card > div > div:last-child {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 10px;
+}
+.card > div > div:last-child button {
+  padding: 10px 8px;
+  height: auto;
+  min-height: 40px;
+  min-width: 0;
+  line-height: 16px;
+}
+.card button span {
+  white-space: normal;
+}
+.card[data-compact="true"] > div {
+  width: 120px;
+  padding: 8px 14px;
+  opacity: .72;
+}
+.card[data-compact="true"] h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.card[data-compact="true"] :is(p, button, div > div:last-child:not(:first-child)) {
+  display: none;
+}

@@ -1,20 +1,28 @@
 import type { Metadata, Viewport } from "next";
-import {
-  Cormorant_Garamond,
-  Plus_Jakarta_Sans,
-} from "next/font/google";
+import { Cormorant_Garamond, Manrope, Playfair_Display } from "next/font/google";
+import { LocationProvider } from "@/features/location/LocationContext";
 import "./globals.css";
 
 const cormorant = Cormorant_Garamond({
   variable: "--font-display",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
-const jakarta = Plus_Jakarta_Sans({
+const countdownFont = Playfair_Display({
+  variable: "--font-countdown",
+  preload: false,
+  subsets: ["latin"],
+  weight: ["500"],
+  display: "swap",
+});
+
+const manrope = Manrope({
   variable: "--font-sans",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
 export const viewport: Viewport = { viewportFit: "cover", interactiveWidget: "resizes-content" };
@@ -32,10 +40,10 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cormorant.variable} ${jakarta.variable} h-full bg-[#080808] text-[#F4EEE4] antialiased`}
+      className={`${cormorant.variable} ${countdownFont.variable} ${manrope.variable} h-full bg-obsidian text-ivory antialiased`}
     >
-      <body className="min-h-full bg-[#080808] text-[#F4EEE4] font-sans selection:bg-[#650E24] selection:text-[#F4EEE4]">
-        {children}
+      <body className="min-h-full bg-obsidian text-ivory font-sans selection:bg-burgundy selection:text-ivory">
+        <LocationProvider>{children}</LocationProvider>
       </body>
     </html>
   );

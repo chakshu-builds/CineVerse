@@ -3,27 +3,230 @@
 @tailwind utilities;
 
 :root {
+  /* Legacy tokens preserved for existing screens */
   --bg-midnight: #0D090B;
   --accent-burgundy: #72132F;
   --accent-wine: #350B1B;
   --text-ivory: #F7F3EE;
   --text-pearl: #C9B9BE;
+
+  /* CineVerse Design System — Core Palette */
+  --cv-obsidian: #080808;
+  --cv-charcoal: #141414;
+  --cv-burgundy: #650E24;
+  --cv-burgundy-hover: #7A142E;
+  --cv-burgundy-active: #510B1D;
+  --cv-gold: #C6A36B;
+  --cv-gold-muted: rgba(198, 163, 107, 0.42);
+  --cv-ivory: #F4EEE4;
+  --cv-stone: #A39C94;
+
+  /* Semantic Surfaces & Backgrounds */
+  --cv-bg-primary: var(--cv-obsidian);
+  --cv-bg-elevated: var(--cv-charcoal);
+  --cv-bg-subtle: #0E0E0E;
+  --cv-bg-overlay: rgba(8, 8, 8, 0.84);
+
+  /* Semantic Typography */
+  --cv-text-primary: var(--cv-ivory);
+  --cv-text-secondary: var(--cv-stone);
+  --cv-text-muted: rgba(163, 156, 148, 0.72);
+  --cv-text-accent: var(--cv-gold);
+
+  /* Semantic Borders & Interactive States */
+  --cv-border-subtle: rgba(244, 238, 228, 0.12);
+  --cv-border-default: rgba(244, 238, 228, 0.2);
+  --cv-border-strong: rgba(244, 238, 228, 0.36);
+  --cv-border-accent: rgba(198, 163, 107, 0.5);
+  --cv-focus-ring: rgba(198, 163, 107, 0.75);
+  --cv-disabled-bg: rgba(244, 238, 228, 0.08);
+  --cv-disabled-text: rgba(163, 156, 148, 0.45);
+
+  /* Semantic Feedback */
+  --cv-status-success: #5F9E78;
+  --cv-status-success-bg: rgba(95, 158, 120, 0.14);
+  --cv-status-error: #C85C67;
+  --cv-status-error-bg: rgba(200, 92, 103, 0.14);
+
+  /* Fluid Editorial Typography Scale */
+  --cv-text-hero: clamp(2.75rem, 6.2vw, 5.75rem);
+  --cv-text-page-title: clamp(2.125rem, 4.2vw, 3.75rem);
+  --cv-text-section: clamp(1.75rem, 3vw, 2.75rem);
+  --cv-text-card-title: clamp(1.125rem, 1.4vw, 1.375rem);
+  --cv-text-body: clamp(0.9375rem, 1vw, 1.0625rem);
+  --cv-text-nav: 0.75rem;
+  --cv-text-meta: 0.75rem;
+  --cv-text-caption: 0.6875rem;
+  --cv-text-button: 0.75rem;
+
+  /* Layout & Spacing Conventions */
+  --cv-gutter: clamp(1.25rem, 4.5vw, 4.5rem);
+  --cv-section-space: clamp(4.5rem, 9vw, 9rem);
+  --cv-section-space-compact: clamp(3rem, 6vw, 5.5rem);
+  --cv-container-max: 84rem;
+  --cv-container-narrow: 54rem;
+  --cv-container-wide: 100rem;
+
+  /* Motion Foundations */
+  --cv-duration-fast: 160ms;
+  --cv-duration-normal: 280ms;
+  --cv-duration-slow: 520ms;
+  --cv-duration-cinematic: 820ms;
+  --cv-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --cv-ease-cinematic: cubic-bezier(0.16, 1, 0.3, 1);
+  --cv-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@layer components {
+  .cv-section {
+    position: relative;
+    width: 100%;
+    padding-block: var(--cv-section-space);
+  }
+
+  .cv-section-compact {
+    position: relative;
+    width: 100%;
+    padding-block: var(--cv-section-space-compact);
+  }
+
+  .cv-container {
+    width: 100%;
+    max-width: var(--cv-container-max);
+    margin-inline: auto;
+    padding-inline: var(--cv-gutter);
+  }
+
+  .cv-container-narrow {
+    width: 100%;
+    max-width: var(--cv-container-narrow);
+    margin-inline: auto;
+    padding-inline: var(--cv-gutter);
+  }
+
+  .cv-container-wide {
+    width: 100%;
+    max-width: var(--cv-container-wide);
+    margin-inline: auto;
+    padding-inline: var(--cv-gutter);
+  }
+
+  .cv-safe-x {
+    padding-left: max(var(--cv-gutter), env(safe-area-inset-left));
+    padding-right: max(var(--cv-gutter), env(safe-area-inset-right));
+  }
+
+  .cv-safe-y {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .cv-focus-ring {
+    outline: none;
+  }
+
+  .cv-focus-ring:focus-visible {
+    outline: 1.5px solid var(--cv-focus-ring);
+    outline-offset: 3px;
+  }
+
+  .cv-editorial-rule {
+    height: 1px;
+    width: 100%;
+    background-color: var(--cv-border-subtle);
+  }
+}
+
+@keyframes cv-poster-scroll-up {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -33.3333%, 0); }
+}
+
+@keyframes cv-poster-scroll-down {
+  from { transform: translate3d(0, -33.3333%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cv-brand-reveal {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cv-rule-reveal {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+
+@keyframes cv-curtain-left-open {
+  0%, 18% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-102%, 0, 0); }
+}
+
+@keyframes cv-curtain-right-open {
+  0%, 18% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(102%, 0, 0); }
+}
+
+@keyframes cv-curtain-fade-in {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-motion-safe {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+input:autofill,
+input:autofill:hover,
+input:autofill:focus,
+input:autofill:active {
+  color-scheme: dark;
+  -webkit-box-shadow: 0 0 0 1000px #0d0d10 inset !important;
+  box-shadow: 0 0 0 1000px #0d0d10 inset !important;
+  -webkit-text-fill-color: #f4eee4 !important;
+  caret-color: #ffffff !important;
+  transition: background-color 9999s ease-in-out 0s;
 }
 
 html,
 body {
-  background-color: #0D090B;
-  color: #F7F3EE;
+  margin: 0;
+  padding: 0;
+  background-color: #080808;
+  color: #F4EEE4;
+  overflow-x: clip;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(244, 238, 228, 0.22) #080808;
 }
 
-.perspective-stage {
-  perspective: 1400px;
-  perspective-origin: 50% 48%;
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
 }
 
-.perspective-grid {
-  transform-style: preserve-3d;
-  will-change: transform;
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: #080808;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  background-color: rgba(244, 238, 228, 0.2);
+  border-radius: 9999px;
+  border: 2px solid #080808;
+}
+
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(198, 163, 107, 0.48);
 }
 
 .no-scrollbar {
@@ -35,78 +238,20 @@ body {
   display: none;
 }
 
-html:has(.booking-viewport),
-body:has(.booking-viewport) {
-  height: auto;
-  min-height: 0;
-  overscroll-behavior: none;
+html:has(.home-viewport),
+body:has(.home-viewport) {
+  overflow-x: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.booking-viewport {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
+html:has(.home-viewport)::-webkit-scrollbar,
+body:has(.home-viewport)::-webkit-scrollbar {
+  display: none;
 }
 
-.booking-header {
-  min-width: 0;
-}
-
-.booking-stage {
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-}
-
-.booking-stage:has(.booking-panel) {
-  grid-template-rows: minmax(0, 1fr) minmax(0, max-content);
-}
-
-.booking-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: 56dvh;
-  border-top-width: 1px;
-  background: radial-gradient(ellipse at 80% 0%, #251a1e 0%, #130d11 62%, #100b0e 100%);
-}
-
-.booking-seat-card {
-  background: linear-gradient(145deg, #302329 0%, #1a1217 68%);
-}
-
-.booking-screening-card {
-  background: #120d12a6;
-}
-
-.booking-seat-tooltip {
-  max-width: calc(100% - 16px);
-}
-
-.booking-panel-content {
-  position: relative;
-  flex: auto;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-
-@media (min-width: 56rem) {
-  .booking-stage:has(.booking-panel) {
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(18.75rem, 25vw, 22.5rem);
-  }
-
-  .booking-panel {
-    max-height: none;
-    border-top-width: 0;
-    border-left-width: 1px;
-  }
+[data-cv-serif] {
+  font-family: Cambria, Georgia, serif;
 }
 
 @keyframes ticket-reveal {

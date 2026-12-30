@@ -1,13 +1,23 @@
+import { parseVideoCdn } from "./src/config/videoCdn.mjs";
+
 /** @type {import('next').NextConfig} */
+const isDev = process.env.NODE_ENV === "development";
+const scriptSrc = isDev
+  ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://www.youtube.com blob:"
+  : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.youtube.com blob:";
+
+const videoOrigin = parseVideoCdn(process.env.NEXT_PUBLIC_VIDEO_CDN_URL)?.origin;
+
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+  scriptSrc,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
+  ["media-src 'self' blob:", videoOrigin].filter(Boolean).join(" "),
   "connect-src 'self' blob:",
   "worker-src 'self' blob:",
   "font-src 'self' data:",
+  "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -15,9 +25,10 @@ const cspDirectives = [
 ].join("; ");
 
 const nextConfig = {
+  devIndicators: false,
   poweredByHeader: false,
   async headers() {
-    const assetHeaders = ["theatre", "posters", "curtains", "backdrops", "videos", "Streams"].map(
+    const assetHeaders = ["theatres", "posters", "curtains", "backdrops", "videos", "Streams"].map(
       (directory) => ({
         source: `/${directory}/:path*`,
         headers: [{ key: "Cache-Control", value: "public, max-age=3600, must-revalidate" }],
@@ -25,6 +36,10 @@ const nextConfig = {
     );
     return [
       ...assetHeaders,
+      {
+        source: "/api/send-ticket",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
       {
         source: "/:path*",
         headers: [
@@ -43,13 +58,19 @@ const nextConfig = {
     ];
   },
   images: {
-    unoptimized: true,
+    formats: ["image/webp"],
+    qualities: [75, 85],
+    minimumCacheTTL: 3600,
   },
   async rewrites() {
     return [
       {
         source: "/streams/:path*",
         destination: "/Streams/:path*",
+      },
+      {
+        source: "/theatre/:path*",
+        destination: "/theatres/grand/:path*",
       },
     ];
   },

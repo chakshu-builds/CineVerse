@@ -7,42 +7,36 @@
     "build": "node scripts/next-wasm.mjs build",
     "start": "node scripts/next-wasm.mjs start",
     "lint": "eslint",
-    "test": "node --test tests/booking.integration.test.mjs"
+    "import:movies": "node scripts/import-tmdb-movies.mjs",
+    "import:trailers": "node scripts/import-tmdb-trailers.mjs"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
-    "@react-three/drei": "^10.7.9",
-    "@react-three/fiber": "^9.8.2",
-    "@types/bcryptjs": "^2.4.6",
-    "@types/nodemailer": "^8.0.2",
-    "@types/three": "^0.187.0",
-    "bcryptjs": "^3.0.3",
+    "framer-motion": "^15.0.3",
     "gsap": "^3.15.1",
     "hls.js": "^1.7.4",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",
-    "nodemailer": "^10.6.5",
-    "prisma": "^6.19.3",
+    "nodemailer": "^11.4.1",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "^0.187.0",
-    "three-mesh-bvh": "0.8.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@next/swc-wasm-nodejs": "^16.5.1",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "autoprefixer": "^10.7.1",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.1",
-    "playwright-core": "^1.65.2",
     "postcss": "^8.5.34",
     "tailwindcss": "^3.4.19",
-    "typescript": "^5"
+    "typescript": "^5",
+    "@types/three": "^0.187.0"
   }
 }

@@ -1,0 +1,25 @@
+# Dependencies & build output
+node_modules
+.next
+out
+coverage
+.performance
+.git
+.vercel
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Temporary / duplicate / backup files
+CineVerse-Showcase
+*.zip
+*.sql
+*backup*.json
+*.log
+*.blend1
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+*.pem

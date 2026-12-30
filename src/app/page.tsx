@@ -1,50 +1,52 @@
 "use client";
 
-import React, { useCallback, useState, useSyncExternalStore } from "react";
-import { OpeningSequence } from "@/components/OpeningSequence";
-import { FeaturedMovieHero } from "@/components/FeaturedMovieHero";
+import React, { useCallback, useState } from "react";
+import { OpeningSequence } from "@/features/opening/OpeningSequence";
+import { FeaturedMovieHero } from "@/features/home/FeaturedMovieHero";
+import { HomeDiscoverySections } from "@/features/home/HomeDiscoverySections";
+import type { CatalogueMovie } from "@/features/movies/catalogue";
 
-function subscribe(cb: () => void) {
-  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-}
-
-function getClientSnapshot(): boolean {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-  try {
-    return localStorage.getItem("cineverse-intro-seen") !== "1";
-  } catch {
-    return true;
-  }
-}
-
-function getServerSnapshot(): null {
-  return null;
-}
+let hasPlayedIntroInSession = false;
 
 export default function HomePage() {
-  const initialShouldPlay = useSyncExternalStore(
-    subscribe,
-    getClientSnapshot,
-    getServerSnapshot
-  );
-  const [introDone, setIntroDone] = useState(false);
+  const [showIntro, setShowIntro] = useState(() => !hasPlayedIntroInSession);
+  const [selectedHeroMovie, setSelectedHeroMovie] =
+    useState<CatalogueMovie | null>(null);
 
-  const showIntro = initialShouldPlay === true && !introDone;
+  const selectionRef = React.useRef<((movie: CatalogueMovie) => void) | null>(null);
 
   const handleComplete = useCallback(() => {
-    try {
-      localStorage.setItem("cineverse-intro-seen", "1");
-    } catch {
-      // Private browsing can deny storage. The in-memory skip still works.
+    hasPlayedIntroInSession = true;
+    setShowIntro(false);
+  }, []);
+
+  const handleSelectHeroMovie = useCallback((movie: CatalogueMovie) => {
+    if (movie.slug !== selectedHeroMovie?.slug) selectionRef.current?.(movie);
+    setSelectedHeroMovie(movie);
+    if (typeof window !== "undefined") {
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      window.scrollTo({
+        top: 0,
+        behavior: prefersReduced ? "auto" : "smooth",
+      });
     }
-    setIntroDone(true);
+  }, [selectedHeroMovie?.slug]);
+
+  const handleClearExternalMovie = useCallback(() => {
+    setSelectedHeroMovie(null);
   }, []);
 
   return (
     <>
-      <FeaturedMovieHero />
+      <FeaturedMovieHero
+        selectionRef={selectionRef}
+        externalMovie={selectedHeroMovie}
+        onClearExternalMovie={handleClearExternalMovie}
+        onSelectExternalMovie={handleSelectHeroMovie}
+      />
+      <HomeDiscoverySections onSelectHeroMovie={handleSelectHeroMovie} />
       {showIntro && <OpeningSequence onComplete={handleComplete} />}
     </>
   );

@@ -1,11 +1,11 @@
 "use client";
 
-import { CineVerseLogo } from "@/components/CineVerseLogo";
+import { CineVerseLogo } from "@/components/brand/CineVerseLogo";
 
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { jsPDF } from "jspdf";
 import { Download, Printer, Share2 } from "lucide-react";
+import { getLocalBookingByRef } from "@/services/bookingsService";
 
 interface TicketItem {
   id: string;
@@ -36,6 +36,55 @@ interface BookingDetail {
   tickets: TicketItem[];
 }
 
+async function loadTicket(bookingRef: string): Promise<BookingDetail | null> {
+  const local = getLocalBookingByRef(bookingRef);
+  if (!local) return null;
+
+  const QRCode = (await import("qrcode")).default;
+  const tickets: TicketItem[] = await Promise.all(
+    local.seatCodes.map(async (seatCode, idx) => {
+      const ticketCode = `${local.bookingRef}-${seatCode}`;
+      const qrDataUrl = await QRCode.toDataURL(
+        JSON.stringify({
+          ref: local.bookingRef,
+          seat: seatCode,
+          movie: local.movieTitle,
+          demo: true,
+        }),
+        { width: 200, margin: 1 }
+      );
+      return {
+        id: `${local.bookingRef}_${idx}`,
+        ticketCode,
+        verificationToken: ticketCode,
+        seatCode,
+        category: local.seatCategoryLabel,
+        qrDataUrl,
+      };
+    })
+  );
+
+  return {
+    bookingRef: local.bookingRef,
+    movieId: local.movieSlug,
+    movieTitle: local.movieTitle,
+    auditoriumName: local.auditoriumName,
+    screeningDate: local.screeningDate,
+    showtime: local.showtime,
+    language: local.language,
+    customerName: local.customerName,
+    customerEmail: "",
+    guestCount: local.seatCodes.length,
+    subtotalPaise: local.subtotalPaise,
+    feePaise: local.feePaise,
+    totalPaise: local.totalPaise,
+    status: local.status,
+    isDemo: local.isDemo,
+    confirmedAt: local.confirmedAt,
+    tickets,
+  };
+}
+
 export default function DigitalTicketPage() {
   const params = useParams<{ bookingRef: string }>();
   const router = useRouter();
@@ -49,39 +98,26 @@ export default function DigitalTicketPage() {
   useEffect(() => {
     if (!bookingRef) return;
     let cancelled = false;
-    let accessToken: string | null = null;
-    try {
-      accessToken = sessionStorage.getItem(`cineverse_ticket_access_${bookingRef}`);
-    } catch {
-      // Ignore storage error
-    }
-
-    fetch(`/api/bookings/${encodeURIComponent(bookingRef)}`, {
-      headers: accessToken ? { "x-booking-access-token": accessToken } : {},
-    })
-      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
-      .then(({ ok, d }) => {
-        if (cancelled) return;
-        if (!ok) {
-          setError(d.error || "Unable to retrieve booking ticket.");
-          return;
-        }
-        setBooking(d.booking as BookingDetail);
-      })
-      .catch(() => {
-        if (!cancelled) setError("Network error while loading ticket.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    const onFailure = () => {
+      if (cancelled) return;
+      setError("Unable to retrieve booking ticket.");
+      setLoading(false);
+    };
+    void loadTicket(bookingRef).then(ticket => {
+      if (cancelled) return;
+      if (!ticket) return onFailure();
+      setBooking(ticket);
+      setError(null);
+      setLoading(false);
+    }, onFailure);
     return () => {
       cancelled = true;
     };
   }, [bookingRef]);
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (!booking) return;
+    const { jsPDF } = await import("jspdf");
     const doc = new jsPDF({ unit: "pt", format: "a5" });
     doc.setFillColor(13, 9, 11);
     doc.rect(0, 0, 420, 595, "F");
@@ -200,7 +236,7 @@ export default function DigitalTicketPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={handleDownloadPdf}
+                  onClick={() => void handleDownloadPdf().catch(() => setShareNote("Unable to generate your PDF. Please try again."))}
                   className="flex cursor-pointer items-center gap-2 rounded-lg bg-[#72132F] px-4 py-2.5 text-xs font-semibold tracking-[0.1em] uppercase hover:bg-[#8E1F42]"
                 >
                   <Download size={14} /> Download PDF

@@ -41,6 +41,23 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-.performance/
 *.sql
 *backup*.json
+*.log
+*.blend1
+
+# Local backups and temporary files
+backup/
+backups/
+_cineverse_backup/
+tmp/
+temp/
+*.tmp
+*.bak
+
+# Private credentials
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account*.json
