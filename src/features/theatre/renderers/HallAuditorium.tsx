@@ -188,7 +188,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
 
     const isMobile = window.innerWidth < 768;
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
-    const dprLimit = optimizeHall
+    const dprLimit = imax ? 1 : panoramic
       ? (isMobile ? 1 : 1.25)
       : (isMobile ? 1.5 : touchDevice ? 1.65 : 2);
     const maxDpr = Math.min(window.devicePixelRatio || 1, dprLimit);
@@ -232,10 +232,10 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     scene.environmentIntensity = 0.28;
 
     // Post-processing: Clean RenderPass + OutputPass (zero artificial bloom/halos)
-    const composer = panoramic ? null : new EffectComposer(renderer);
+    const composer = optimizeHall ? null : new EffectComposer(renderer);
     // Renderer antialiasing only covers the default framebuffer. RenderPass
     // writes to the composer's read buffer before OutputPass displays it.
-    if (composer) composer.readBuffer.samples = Math.min(imax ? 2 : 4, renderer.capabilities.maxSamples);
+    if (composer) composer.readBuffer.samples = Math.min(4, renderer.capabilities.maxSamples);
     composer?.addPass(new RenderPass(scene, camera));
     composer?.addPass(new OutputPass());
 
@@ -266,6 +266,21 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     video.crossOrigin = "anonymous";
     videoElRef.current = video;
 
+    let imaxPlayPending = false;
+    let imaxPlaybackEnded = false;
+    let imaxStartAttempted = false;
+    const requestImaxPlay = (allowMutedRetry: boolean) => {
+      if (imaxPlayPending || imaxPlaybackEnded || !video.paused) return;
+      imaxStartAttempted = true;
+      imaxPlayPending = true;
+      void video.play().catch((error: unknown) => {
+        if (!allowMutedRetry || imaxPlaybackEnded || video.muted ||
+          !(error instanceof DOMException) || error.name !== "NotAllowedError") return;
+        video.muted = true;
+        return video.play().catch(() => {});
+      }).finally(() => { imaxPlayPending = false; });
+    };
+
     const unlockAudio = () => {
       try {
         window.sessionStorage.setItem("cineverse:allowHallAudio", "1");
@@ -274,7 +289,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       }
       video.volume = 0.75;
       video.muted = false;
-      if (video.paused) void video.play().catch(() => {});
+      if (imax) requestImaxPlay(false);
+      else if (video.paused) void video.play().catch(() => {});
     };
     window.addEventListener("pointerdown", unlockAudio, { once: true, passive: true });
     window.addEventListener("keydown", unlockAudio, { once: true, passive: true });
@@ -290,7 +306,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const eyes = new Map<string, T.Vector3>();
     const videoMat = projection?.material ?? new T.MeshBasicMaterial({
       map: videoTex,
-      toneMapped: false,
+      // IMAX previously received ACES in OutputPass. Direct rendering applies it here.
+      toneMapped: imax,
       side: T.DoubleSide,
     });
 
@@ -301,6 +318,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const syncScreenMats = () => {
       const hasFrame =
         video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.paused;
+      // Keep the last decoded IMAX frame during a native buffering stall.
+      if (imax && !hasFrame) return;
       origScreenMats.forEach((origMat, mesh) => {
         mesh.material = hasFrame ? videoMat : origMat;
       });
@@ -312,31 +331,39 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     };
     video.addEventListener("playing", syncScreenMats);
     video.addEventListener("loadeddata", syncScreenMats);
-    video.addEventListener("pause", restoreIdleScreens);
-    video.addEventListener("ended", restoreIdleScreens);
+    if (!imax) {
+      video.addEventListener("pause", restoreIdleScreens);
+      video.addEventListener("ended", restoreIdleScreens);
+    }
     video.addEventListener("error", restoreIdleScreens);
 
 
     let stream: VideoStream | null = null;
     if (trailerSrc) {
+      const nativeImax = imax && /\.mp4(?:\?|$)/i.test(trailerSrc);
       stream = attachVideoStream(
         video,
         trailerSrc,
         () => {
-          video.play().catch(() => {
-            video.muted = true;
-            void video.play().catch(() => {});
-          });
+          if (imax) {
+            if (!imaxStartAttempted) requestImaxPlay(true);
+          } else {
+            video.play().catch(() => {
+              video.muted = true;
+              void video.play().catch(() => {});
+            });
+          }
           syncScreenMats();
         },
         () => {},
-        { maxHeight: isMobile ? 480 : 1080, preferHighQuality: !isMobile }
+        { maxHeight: imax ? undefined : isMobile ? 480 : 1080, preferHighQuality: imax || !isMobile }
       );
+      if (nativeImax && video.hasAttribute("src")) requestImaxPlay(true);
     }
 
     // Load cinema_full_hall.glb
     const modelLoad = new AbortController();
-    const seatLods = optimizeHall ? createSeatLodBatches() : null;
+    const seatLods = optimizeHall ? createSeatLodBatches(imax) : null;
     const parsedSeats: HallSeat[] = [];
     const seatsById = new Map<string, HallSeat>();
     const seatMeshesById = new Map<string, T.Mesh[]>();
@@ -356,6 +383,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
 
     let hoveredSeatId: string | null = null;
     let disposed = false;
+    let lastImaxDrag = -Infinity;
 
     const isFabricMesh = (mesh: T.Mesh): boolean => {
       const m = mesh.material as T.MeshStandardMaterial | undefined;
@@ -496,7 +524,9 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
               if (!panoramic) {
                 const surface = measureScreen(obj);
                 projectionCenter = surface.center;
-                releaseCover = bindScreenCover(videoTex, surface.aspect);
+                releaseCover = bindScreenCover(videoTex, surface.aspect, imax
+                  ? () => !disposed && !dragging && !povTransition.active && performance.now() - lastImaxDrag > 200
+                  : undefined);
               }
               hasScreenBox = true;
             }
@@ -813,6 +843,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           clearHover();
         }
         if (dragging) {
+          if (imax) lastImaxDrag = performance.now();
           const isTouch = e.pointerType === "touch";
           const degreesPerPixel = inPovRef
             ? (isTouch ? 0.16 : 0.12)
@@ -922,7 +953,16 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     renderer.domElement.addEventListener("pointerup", onUp);
 
     apiRef.current = {
-      pauseTrailer: () => { stream?.suspend(); video.pause(); },
+      pauseTrailer: () => {
+        if (!imax) {
+          stream?.suspend();
+          video.pause();
+          return;
+        }
+        imaxPlaybackEnded = true;
+        if (stream) stream.suspend();
+        else video.pause();
+      },
       syncMaterials: (ids) => {
         refreshSeatVisuals(ids);
       },
@@ -1105,7 +1145,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       video.removeEventListener("pause", restoreIdleScreens);
       video.removeEventListener("ended", restoreIdleScreens);
       video.removeEventListener("error", restoreIdleScreens);
-      video.pause();
+      if (imax) imaxPlaybackEnded = true;
+      if (!imax || !stream) video.pause();
       window.removeEventListener("pointerdown", unlockAudio);
       window.removeEventListener("keydown", unlockAudio);
       video.muted = true;

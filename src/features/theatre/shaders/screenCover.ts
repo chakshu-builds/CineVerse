@@ -59,7 +59,11 @@ function edgeInsets(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, vert
   return Math.min(start, end);
 }
 
-export function bindScreenCover(texture: T.VideoTexture, aspect: number) {
+export function bindScreenCover(
+  texture: T.VideoTexture,
+  aspect: number,
+  allowIdleSample?: () => boolean
+) {
   const video = texture.image as HTMLVideoElement;
   const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   let x = 0, y = 0, count = 0, attempts = 0;
@@ -96,19 +100,41 @@ export function bindScreenCover(texture: T.VideoTexture, aspect: number) {
     }
   }
 
+  let cancelSample: (() => void) | undefined;
+  function scheduleSample() {
+    if (!allowIdleSample) {
+      sample();
+      return;
+    }
+    if (cancelSample || !allowIdleSample() || !ctx || video.readyState < 2 ||
+      video.currentTime < next || count >= 5 || attempts >= 36) return;
+    const run = () => {
+      cancelSample = undefined;
+      if (allowIdleSample()) sample();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(run);
+      cancelSample = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(run, 0);
+      cancelSample = () => window.clearTimeout(id);
+    }
+  }
+
   function reset() {
     x = y = count = attempts = next = 0;
     apply();
-    sample();
+    scheduleSample();
   }
   reset();
   video.addEventListener("resize", reset);
   video.addEventListener("loadeddata", reset);
-  video.addEventListener("timeupdate", sample);
+  video.addEventListener("timeupdate", scheduleSample);
   return () => {
     video.removeEventListener("resize", reset);
     video.removeEventListener("loadeddata", reset);
-    video.removeEventListener("timeupdate", sample);
+    video.removeEventListener("timeupdate", scheduleSample);
+    cancelSample?.();
   };
 }
 
