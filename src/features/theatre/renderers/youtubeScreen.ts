@@ -76,15 +76,20 @@ export function createYouTubeScreen(
 
   const frame = document.createElement("iframe");
   frame.title = title + " trailer on YouTube";
-  frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-  frame.allowFullscreen = true;
+  frame.allow = "autoplay; encrypted-media";
   frame.referrerPolicy = "strict-origin-when-cross-origin";
   frame.style.cssText = "display:block;width:100%;height:100%;border:0;visibility:hidden;pointer-events:auto";
   const params = new URLSearchParams({
     enablejsapi: "1",
     origin: window.location.origin,
+    controls: "0",
+    autoplay: "1",
     playsinline: "1",
-    controls: "1",
+    rel: "0",
+    fs: "0",
+    iv_load_policy: "3",
+    loop: "1",
+    playlist: videoId,
   });
   let player: YouTubePlayer | undefined;
   let disposed = false;
@@ -97,7 +102,8 @@ export function createYouTubeScreen(
   const relative = new Vector3();
   const projected = new Vector3();
   const cameraDirection = new Vector3();
-  const startupTimeout = window.setTimeout(fail, 18_000);
+  let startupTimeout: number | undefined;
+  let starting = false;
 
   function fail() {
     if (disposed || failed) return;
@@ -110,33 +116,40 @@ export function createYouTubeScreen(
     onFailure();
   }
 
-  void loadYouTubeIframeApi().then(api => {
-    if (disposed || failed) return;
-    frame.src = "https://www.youtube-nocookie.com/embed/" + videoId + "?" + params;
-    element.appendChild(frame);
-    player = new api.Player(frame, {
-      events: {
-        onReady({ target }) {
-          if (disposed || failed) return;
-          window.clearTimeout(startupTimeout);
-          player = target;
-          if (stopped) return;
-          target.setVolume(75);
-          if (allowAudio) target.unMute();
-          else target.mute();
-          ready = true;
-          frame.style.visibility = "visible";
+  function startPlayer() {
+    starting = true;
+    startupTimeout = window.setTimeout(fail, 18_000);
+    void loadYouTubeIframeApi().then(api => {
+      if (disposed || failed) return;
+      frame.src = "https://www.youtube-nocookie.com/embed/" + videoId + "?" + params;
+      element.appendChild(frame);
+      player = new api.Player(frame, {
+        events: {
+          onReady({ target }) {
+            if (disposed || failed) return;
+            window.clearTimeout(startupTimeout);
+            player = target;
+            if (stopped) return;
+            target.setVolume(75);
+            if (allowAudio) target.unMute();
+            else target.mute();
+            ready = true;
+            frame.style.visibility = "visible";
+          },
+          onStateChange({ data }) {
+            if (data === 1) autoplayAttempted = true;
+          },
+          onError: fail,
+          onAutoplayBlocked({ target }) {
+            if (mutedRetry || disposed || failed || stopped) return;
+            mutedRetry = true;
+            target.mute();
+            target.playVideo();
+          },
         },
-        onError: fail,
-        onAutoplayBlocked({ target }) {
-          if (mutedRetry || disposed || failed || stopped) return;
-          mutedRetry = true;
-          target.mute();
-          target.playVideo();
-        },
-      },
-    });
-  }).catch(fail);
+      });
+    }).catch(fail);
+  }
 
   const unlockAudio = () => {
     if (ready && !failed && !stopped && forward && autoplayAttempted) player?.unMute();
@@ -152,14 +165,20 @@ export function createYouTubeScreen(
       forward = relative.copy(camera.position).sub(plane.center).dot(plane.normal) > 0;
       object.visible = forward;
       layer.render(scene, camera);
-      if (!forward || !ready || autoplayAttempted || failed || stopped || document.hidden) return;
+      if (!forward || autoplayAttempted || failed || stopped || document.hidden) return;
       camera.getWorldDirection(cameraDirection);
       if (relative.copy(plane.center).sub(camera.position).dot(cameraDirection) <= 0) return;
       projected.copy(plane.center).project(camera);
       if (Math.abs(projected.x) > 0.65 || Math.abs(projected.y) > 0.65 ||
         projected.z < -1 || projected.z > 1) return;
-      autoplayAttempted = true;
-      player?.playVideo();
+      if (!starting) {
+        startPlayer();
+        return;
+      }
+      if (ready) {
+        autoplayAttempted = true;
+        player?.playVideo();
+      }
     },
     pause() {
       stopped = true;

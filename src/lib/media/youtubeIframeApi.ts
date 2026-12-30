@@ -16,6 +16,7 @@ interface YouTubeApi {
     events: {
       onReady(event: PlayerEvent): void;
       onError(event: PlayerEvent & { data: number }): void;
+      onStateChange?(event: PlayerEvent & { data: number }): void;
       onAutoplayBlocked(event: PlayerEvent): void;
     };
   }) => YouTubePlayer;
