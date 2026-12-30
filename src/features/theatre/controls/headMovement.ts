@@ -1,7 +1,7 @@
 import { Euler, MathUtils, type Quaternion } from "three";
 
 export const SEATED_LOOK = { yaw: 85, down: -25, up: 35 };
-export const OVERVIEW_LOOK = { yaw: 35, down: -18, up: 18 };
+export const OVERVIEW_LOOK = { yaw: 45, down: -10, up: 10 };
 export const LOOK_EPSILON = MathUtils.degToRad(0.015);
 
 export function shortestYaw(from: number, to: number) {

@@ -744,20 +744,27 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         if (!dragging && moved > 4) {
           dragging = true;
           clearHover();
-          if (!inPovRef) captureOverview();
         }
         if (dragging) {
-          const sensitivity = T.MathUtils.degToRad(e.pointerType === "touch" ? 0.16 : 0.12);
+          const isTouch = e.pointerType === "touch";
+          const degreesPerPixel = inPovRef
+            ? (isTouch ? 0.16 : 0.12)
+            : (isTouch ? 0.10 : 0.08);
+          const sensitivity = T.MathUtils.degToRad(degreesPerPixel);
           const yaw = (e.clientX - lastX) * sensitivity;
           const pitch = (e.clientY - lastY) * sensitivity;
           const elapsed = Math.max(8, e.timeStamp - lastMoveTime);
           lastX = e.clientX;
           lastY = e.clientY;
           lastMoveTime = e.timeStamp;
-          const coast = T.MathUtils.degToRad(2);
-          releaseYaw = T.MathUtils.clamp(yaw * 28 / elapsed, -coast, coast);
-          releasePitch = T.MathUtils.clamp(pitch * 28 / elapsed, -coast, coast);
-          activeLook().add(yaw, pitch);
+          if (inPovRef) {
+            const coast = T.MathUtils.degToRad(2);
+            releaseYaw = T.MathUtils.clamp(yaw * 28 / elapsed, -coast, coast);
+            releasePitch = T.MathUtils.clamp(pitch * 28 / elapsed, -coast, coast);
+            seatedLook.add(yaw, pitch);
+          } else if (entryProgress === 1) {
+            overviewLook.add(yaw, pitch);
+          }
           renderer.domElement.style.cursor = "grabbing";
           return;
         }
@@ -813,8 +820,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       if (!pointerDown || !e.isPrimary) return;
       pointerDown = false;
       const wasClick = !dragging && Math.hypot(e.clientX - downX, e.clientY - downY) <= 6;
-      if (dragging && e.timeStamp - lastMoveTime < 65) {
-        activeLook().add(releaseYaw, releasePitch);
+      if (inPovRef && dragging && e.timeStamp - lastMoveTime < 65) {
+        seatedLook.add(releaseYaw, releasePitch);
       }
       dragging = false;
       renderer.domElement.style.cursor = "grab";
@@ -827,13 +834,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       }
     };
 
-    let zoomFov = camera.fov;
+    const overviewFov = camera.fov;
     const seatedFov = 68;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      if (povTransition.active || inPovRef || e.ctrlKey) return;
-      zoomFov = T.MathUtils.clamp(zoomFov + e.deltaY * 0.025, 48, 65);
-    };
 
     renderer.domElement.style.cursor = "grab";
     const cancel = () => { pointerDown = dragging = false; clearHover(); };
@@ -844,7 +846,6 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     renderer.domElement.addEventListener("pointerleave", clearHover);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
-    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
 
     apiRef.current = {
       pauseTrailer: () => { stream?.suspend(); video.pause(); },
@@ -976,7 +977,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         activeLook().update(dt, camera.quaternion);
       }
 
-      const targetFov = inPovRef ? seatedFov : zoomFov;
+      const targetFov = inPovRef ? seatedFov : overviewFov;
       if (camera.fov !== targetFov) {
         const nextFov = T.MathUtils.damp(camera.fov, targetFov, 10, dt);
         camera.fov = Math.abs(nextFov - targetFov) < 0.01 ? targetFov : nextFov;
@@ -1014,7 +1015,6 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       renderer.domElement.removeEventListener("pointerleave", clearHover);
       renderer.domElement.removeEventListener("pointermove", onMove);
       renderer.domElement.removeEventListener("pointerup", onUp);
-      renderer.domElement.removeEventListener("wheel", onWheel);
 
       apiRef.current = null;
       restoreIdleScreens();
