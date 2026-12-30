@@ -5,6 +5,7 @@ import React, { useEffect, useCallback, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRouteIntent } from "@/hooks/useRouteIntent";
 import { takeTheatreTrailer } from "@/lib/media/theatreTrailerWarmup";
+import { resolveYouTubeId } from "@/lib/media/resolveYouTubeId";
 import { getTrailerPath } from "@/lib/media/trailers";
 import * as T from "three";
 import { loadSeatLod } from "@/features/theatre/loaders/loadSeatLod";
@@ -105,6 +106,9 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
   const basePrice = Number(searchParams.get("price")) / 100 || (panoramic ? 399 : imax ? 290 : 299);
 
   const movie = getMovieBySlugOrId(movieParam);
+  const trailerSrc = getTrailerPath(movie?.localId ?? movieParam, movie?.localTrailerSrc);
+  const youtubeId = trailerSrc ? null : resolveYouTubeId(movie);
+  const trailerArtwork = movie?.backdrop ?? movie?.poster ?? null;
 
   const [seats, setSeats] = useState<HallSeat[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
@@ -126,6 +130,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
   const [lightingMode] = useState<"preshow" | "movie">("preshow");
   const [loading, setLoading] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [youtubeUnavailable, setYoutubeUnavailable] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
 
@@ -251,7 +256,6 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     // Video projection setup
     // Reuse the ScreenX player across development effect replays. The stream
     // disposer releases its source and listeners on each teardown.
-    const trailerSrc = getTrailerPath(movie?.localId ?? movieParam, movie?.localTrailerSrc);
     const video = takeTheatreTrailer(trailerSrc) ?? (panoramic ? videoElRef.current : null) ?? document.createElement("video");
     let allowAudio = false;
     try {
@@ -314,6 +318,13 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const origScreenMats = new Map<T.Mesh, T.Material | T.Material[]>();
     let releaseCover: (() => void) | undefined;
     let projectionCenter: T.Vector3 | undefined;
+    let frontScreen: T.Mesh | undefined;
+    let youtubeScreen: NonNullable<ReturnType<typeof import("./youtubeScreen").createYouTubeScreen>> | undefined;
+    let artworkTexture: T.Texture | undefined;
+    let artworkMaterial: T.MeshBasicMaterial | undefined;
+    const youtubeModule = youtubeId
+      ? import("./youtubeScreen").catch(() => null)
+      : null;
 
     const syncScreenMats = () => {
       const hasFrame =
@@ -520,11 +531,12 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           if (front || (panoramic && nameLower.startsWith("screen_side"))) {
             origScreenMats.set(obj, obj.material);
             if (front) {
+              frontScreen = obj;
               screenBox.setFromObject(obj);
               if (!panoramic) {
                 const surface = measureScreen(obj);
                 projectionCenter = surface.center;
-                releaseCover = bindScreenCover(videoTex, surface.aspect, imax
+                if (trailerSrc) releaseCover = bindScreenCover(videoTex, surface.aspect, imax
                   ? () => !disposed && !dragging && !povTransition.active && performance.now() - lastImaxDrag > 200
                   : undefined);
               }
@@ -677,7 +689,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         // Soft warm hover light instead of golden wireframe bounding box
 
         if (projection) {
-          projection.fit(screenBox, origScreenMats.keys());
+          if (!youtubeId) projection.fit(screenBox, origScreenMats.keys());
           finishes = finishScreenX(root, rawChairs.map(chair => chair.node), videoTex);
         }
         syncScreenMats();
@@ -728,6 +740,23 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           camera.position.set(sCenter.x, minY + 2.0, sCenter.z + dirToSeats * 1.1);
           camera.lookAt(focus);
           entryProgress = 0;
+        }
+        if (youtubeId && youtubeModule) {
+          const screen = frontScreen;
+          const unavailable = () => {
+            if (!disposed && !navigationStarted.current) setYoutubeUnavailable(true);
+          };
+          void youtubeModule.then(module => {
+            if (disposed || navigationStarted.current) return;
+            if (!module || !screen) {
+              unavailable();
+              return;
+            }
+            youtubeScreen = module.createYouTubeScreen(
+              container, screen, focus, youtubeId, movie?.title ?? hall.name, trailerArtwork, allowAudio, unavailable
+            ) ?? undefined;
+            if (!youtubeScreen) unavailable();
+          }).catch(unavailable);
         }
         refreshSeatVisuals(selectedIdsRef.current);
         setSeats(parsedSeats);
@@ -954,6 +983,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
 
     apiRef.current = {
       pauseTrailer: () => {
+        youtubeScreen?.pause();
         if (!imax) {
           stream?.suspend();
           video.pause();
@@ -1018,6 +1048,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
       composer?.setSize(width, height);
+      youtubeScreen?.resize(width, height);
     };
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(container);
@@ -1107,6 +1138,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       seatLods?.update(camera.position);
       if (composer) composer.render();
       else renderer.render(scene, camera);
+      youtubeScreen?.render(camera);
     };
     const syncFrameLoop = () => {
       if (document.hidden) {
@@ -1138,6 +1170,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       renderer.domElement.removeEventListener("pointerup", onUp);
 
       apiRef.current = null;
+      youtubeScreen?.dispose();
       restoreIdleScreens();
       releaseCover?.();
       video.removeEventListener("playing", syncScreenMats);
@@ -1157,6 +1190,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         seatLods?.dispose();
         disposeModel(scene);
         composer?.passes.forEach(pass => pass.dispose());
+        artworkMaterial?.dispose();
+        artworkTexture?.dispose();
         videoTex.dispose();
         projection?.dispose();
         finishes?.dispose();
@@ -1173,7 +1208,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         disposeGraphics();
       }
     };
-  }, [hall, movie, movieParam, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat]);
+  }, [hall, movie, trailerSrc, youtubeId, trailerArtwork, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat]);
 
   const selectedSeats = seats.filter((s) => selectedIds.includes(s.id));
   const totalRupees = selectedSeats.reduce((sum, s) => sum + s.price, 0);
@@ -1259,6 +1294,17 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           }
         }}
       />
+
+      {youtubeUnavailable && youtubeId && (
+        <a
+          href={"https://www.youtube.com/watch?v=" + youtubeId}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute left-4 top-20 z-30 rounded-lg border border-[#C6A36B]/45 bg-[#080808]/90 px-3 py-2 text-xs text-[#F4EEE4]"
+        >
+          Watch trailer on YouTube
+        </a>
+      )}
 
       {/* Compact Hover Tooltip */}
       {hoveredInfo && !inPov && (
