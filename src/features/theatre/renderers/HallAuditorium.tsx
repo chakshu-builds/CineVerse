@@ -7,6 +7,8 @@ import { useRouteIntent } from "@/hooks/useRouteIntent";
 import { takeTheatreTrailer } from "@/lib/media/theatreTrailerWarmup";
 import { getTrailerPath } from "@/lib/media/trailers";
 import * as T from "three";
+import { loadSeatLod } from "@/features/theatre/loaders/loadSeatLod";
+import { createSeatLodBatches } from "@/features/theatre/renderers/seatLodBatches";
 import { batchStaticHallMeshes } from "@/features/theatre/renderers/batchStaticHallMeshes";
 import {
   HeadMovement,
@@ -233,7 +235,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const composer = panoramic ? null : new EffectComposer(renderer);
     // Renderer antialiasing only covers the default framebuffer. RenderPass
     // writes to the composer's read buffer before OutputPass displays it.
-    if (composer) composer.readBuffer.samples = Math.min(4, renderer.capabilities.maxSamples);
+    if (composer) composer.readBuffer.samples = Math.min(imax ? 2 : 4, renderer.capabilities.maxSamples);
     composer?.addPass(new RenderPass(scene, camera));
     composer?.addPass(new OutputPass());
 
@@ -334,6 +336,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
 
     // Load cinema_full_hall.glb
     const modelLoad = new AbortController();
+    const seatLods = optimizeHall ? createSeatLodBatches() : null;
     const parsedSeats: HallSeat[] = [];
     const seatsById = new Map<string, HallSeat>();
     const seatMeshesById = new Map<string, T.Mesh[]>();
@@ -416,7 +419,13 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const isChairNodeName = (name: string) =>
       /^(?:seat_[A-P]\d{2}|(?:seat|recliner)(?:\.\d+)?)$/i.test(name.trim());
 
-    void loadHallModel(panoramic ? "screenx" : imax ? "imax" : "grand", modelLoad.signal).then(gltf => {
+    const hallKey = panoramic ? "screenx" : imax ? "imax" : "grand";
+    const modelPromise = loadHallModel(hallKey, modelLoad.signal);
+    const lodPromise = hallKey === "grand"
+      ? Promise.resolve(null)
+      : loadSeatLod(hallKey, modelLoad.signal).catch(() => null);
+
+    void Promise.all([modelPromise, lodPromise]).then(([gltf, lodTable]) => {
         if (disposed) return disposeModel(gltf.scene);
         entryProgress = 0;
         const root = gltf.scene;
@@ -556,15 +565,28 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         // Batch matching GLB primitives without replacing their PBR materials.
         const groups = new Map<string, T.Mesh[]>();
         const batchedSeatMeshes = new Set<T.Mesh>();
+        const batchLods = new Map<string, Array<Uint32Array | undefined>>();
+        const meshPosition = new T.Vector3();
         for (const chair of rawChairs) for (const mesh of chair.meshes) {
           if (optimizeHall && batchedSeatMeshes.has(mesh)) continue;
           if (optimizeHall) batchedSeatMeshes.add(mesh);
-          const key = mesh.geometry.uuid + (mesh.material as T.Material).uuid;
+          let key = mesh.geometry.uuid + (mesh.material as T.Material).uuid;
+          if (lodTable) {
+            const reference = gltf.parser.associations.get(mesh);
+            const levels = lodTable.get(reference?.meshes + ":" + (reference?.primitives ?? 0));
+            if (levels) {
+              meshPosition.setFromMatrixPosition(mesh.matrixWorld);
+              const cellX = Math.floor(meshPosition.x / 4);
+              const cellZ = Math.floor(meshPosition.z / 4);
+              key += ":" + cellX + ":" + cellZ;
+              batchLods.set(key, levels);
+            }
+          }
           const list = groups.get(key) ?? [];
           list.push(mesh);
           groups.set(key, list);
         }
-        for (const meshes of groups.values()) {
+        for (const [key, meshes] of groups) {
           const first = meshes[0];
           const batch = new T.InstancedMesh(first.geometry, first.material, meshes.length);
           meshes.forEach((mesh, index) => {
@@ -580,6 +602,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
             batch.computeBoundingSphere();
             if (batch.instanceColor) batch.instanceColor.setUsage(T.DynamicDrawUsage);
           }
+          const levels = batchLods.get(key);
+          if (levels) seatLods?.register(batch, levels);
           scene.add(batch);
         }
 
@@ -630,6 +654,9 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         if (optimizeHall) {
           for (const mesh of origScreenMats.keys()) batchedSeatMeshes.add(mesh);
           for (const batch of batchStaticHallMeshes(root, batchedSeatMeshes)) scene.add(batch);
+          for (const mesh of batchedSeatMeshes) {
+            if (!origScreenMats.has(mesh) && mesh.children.length === 0) mesh.removeFromParent();
+          }
         }
         scene.add(root);
         if (optimizeHall) {
@@ -1037,6 +1064,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         if (!dragging && !inPovRef && !povTransition.active) updateHover(hoverX, hoverY);
       }
       if (finishes) finishes.spill.value = video.paused || video.readyState < 2 ? 0 : 1;
+      seatLods?.update(camera.position);
       if (composer) composer.render();
       else renderer.render(scene, camera);
     };
@@ -1085,6 +1113,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       stream?.dispose();
       renderer.domElement.remove();
       const disposeGraphics = () => {
+        seatLods?.dispose();
         disposeModel(scene);
         composer?.passes.forEach(pass => pass.dispose());
         videoTex.dispose();

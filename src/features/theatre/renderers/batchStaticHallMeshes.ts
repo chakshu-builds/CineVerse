@@ -1,4 +1,4 @@
-import { InstancedMesh, Material, Mesh, type Object3D } from "three";
+import { InstancedMesh, Material, Mesh, Vector3, type Object3D } from "three";
 
 /** Batch repeated opaque architectural meshes that share their exact GLB resources. */
 export function batchStaticHallMeshes(root: Object3D, excluded: ReadonlySet<Mesh>) {
@@ -21,7 +21,21 @@ export function batchStaticHallMeshes(root: Object3D, excluded: ReadonlySet<Mesh
   });
 
   const batches: InstancedMesh[] = [];
-  for (const meshes of groups.values()) {
+  const position = new Vector3();
+  function spatialGroups(meshes: Mesh[]) {
+    if (meshes.length < 64) return [meshes];
+    const cells = new Map<string, Mesh[]>();
+    for (const mesh of meshes) {
+      position.setFromMatrixPosition(mesh.matrixWorld);
+      const key = Math.floor(position.x / 8) + ":" + Math.floor(position.z / 8);
+      const list = cells.get(key);
+      if (list) list.push(mesh);
+      else cells.set(key, [mesh]);
+    }
+    return cells.values();
+  }
+
+  for (const group of groups.values()) for (const meshes of spatialGroups(group)) {
     if (meshes.length < 2) continue;
 
     const first = meshes[0];
@@ -32,7 +46,7 @@ export function batchStaticHallMeshes(root: Object3D, excluded: ReadonlySet<Mesh
     batch.renderOrder = first.renderOrder;
     meshes.forEach((mesh, index) => {
       batch.setMatrixAt(index, mesh.matrixWorld);
-      mesh.visible = false;
+      mesh.removeFromParent();
     });
     batch.instanceMatrix.needsUpdate = true;
     batch.computeBoundingSphere();
