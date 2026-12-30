@@ -42,7 +42,6 @@ export function createYouTubeScreen(
   viewingSide: Vector3,
   videoId: string,
   title: string,
-  artwork: string | null,
   allowAudio: boolean,
   onFailure: () => void
 ) {
@@ -55,18 +54,24 @@ export function createYouTubeScreen(
   container.appendChild(layer.domElement);
   const scene = new Scene();
   const element = document.createElement("div");
-  const width = 960;
-  const height = 540;
-  element.style.cssText = "width:960px;height:540px;background:#080808 center / cover no-repeat;backface-visibility:hidden";
-  if (artwork?.startsWith("/") && !artwork.startsWith("//")) {
-    element.style.backgroundImage = "url(" + JSON.stringify(artwork) + ")";
+  // The iframe uses the measured screen aspect. YouTube fits each trailer
+  // within that viewport without scaling its horizontal and vertical axes differently.
+  const aspect = plane.width / plane.height;
+  if (!Number.isFinite(aspect) || aspect <= 0) {
+    layer.domElement.remove();
+    return null;
   }
+  const height = Math.max(540, Math.ceil(480 / aspect));
+  const width = Math.round(height * aspect);
+  const pixelScale = Math.min(plane.width / width, plane.height / height);
+  element.style.cssText = "width:" + width + "px;height:" + height +
+    "px;background:#080808;backface-visibility:hidden";
   const object = new CSS3DObject(element);
   element.style.pointerEvents = "none";
   object.position.copy(plane.center).addScaledVector(plane.normal, 0.015);
   object.quaternion.setFromRotationMatrix(plane.basis);
-  object.scale.setScalar(Math.min(plane.width / width, plane.height / height));
-  // CSS3DRenderer hides objects it cannot render. Start with the artwork visible.
+  object.scale.setScalar(pixelScale);
+  // Keep the screen dark until the embed is ready.
   scene.add(object);
 
   const frame = document.createElement("iframe");

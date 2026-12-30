@@ -108,7 +108,6 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
   const movie = getMovieBySlugOrId(movieParam);
   const trailerSrc = getTrailerPath(movie?.localId ?? movieParam, movie?.localTrailerSrc);
   const youtubeId = trailerSrc ? null : resolveYouTubeId(movie);
-  const trailerArtwork = movie?.backdrop ?? movie?.poster ?? null;
 
   const [seats, setSeats] = useState<HallSeat[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
@@ -315,18 +314,24 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       side: T.DoubleSide,
     });
 
+    let disposed = false;
     const origScreenMats = new Map<T.Mesh, T.Material | T.Material[]>();
     let releaseCover: (() => void) | undefined;
     let projectionCenter: T.Vector3 | undefined;
     let frontScreen: T.Mesh | undefined;
     let youtubeScreen: NonNullable<ReturnType<typeof import("./youtubeScreen").createYouTubeScreen>> | undefined;
-    let artworkTexture: T.Texture | undefined;
-    let artworkMaterial: T.MeshBasicMaterial | undefined;
+    const youtubeFront = youtubeId
+      ? new T.MeshBasicMaterial({ color: "#080808", toneMapped: false, side: T.DoubleSide })
+      : null;
+    const youtubeSide = youtubeId && panoramic
+      ? new T.MeshStandardMaterial({ color: "#242426", roughness: 1, metalness: 0, side: T.DoubleSide })
+      : null;
     const youtubeModule = youtubeId
       ? import("./youtubeScreen").catch(() => null)
       : null;
 
     const syncScreenMats = () => {
+      if (youtubeId) return;
       const hasFrame =
         video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.paused;
       // Keep the last decoded IMAX frame during a native buffering stall.
@@ -336,6 +341,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       });
     };
     const restoreIdleScreens = () => {
+      if (youtubeId && !disposed) return;
       origScreenMats.forEach((origMat, mesh) => {
         mesh.material = origMat;
       });
@@ -393,7 +399,6 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     };
 
     let hoveredSeatId: string | null = null;
-    let disposed = false;
     let lastImaxDrag = -Infinity;
 
     const isFabricMesh = (mesh: T.Mesh): boolean => {
@@ -523,13 +528,15 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           if (panoramic && (nameLower.startsWith("blue") || matName.includes("blue_led"))) {
             if (mat && "emissive" in mat) {
               mat.emissive.set("#0a4bff");
-              mat.emissiveIntensity = 0.85;
+              mat.emissiveIntensity = youtubeId ? 0.32 : 0.85;
             }
           }
 
           const front = nameLower === (panoramic ? "screen_front" : imax ? "imax_screen" : "infinityvision_screen");
           if (front || (panoramic && nameLower.startsWith("screen_side"))) {
             origScreenMats.set(obj, obj.material);
+            const youtubeMaterial = front ? youtubeFront : youtubeSide;
+            if (youtubeMaterial) obj.material = youtubeMaterial;
             if (front) {
               frontScreen = obj;
               screenBox.setFromObject(obj);
@@ -753,7 +760,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
               return;
             }
             youtubeScreen = module.createYouTubeScreen(
-              container, screen, focus, youtubeId, movie?.title ?? hall.name, trailerArtwork, allowAudio, unavailable
+              container, screen, focus, youtubeId, movie?.title ?? hall.name, allowAudio, unavailable
             ) ?? undefined;
             if (!youtubeScreen) unavailable();
           }).catch(unavailable);
@@ -1190,8 +1197,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         seatLods?.dispose();
         disposeModel(scene);
         composer?.passes.forEach(pass => pass.dispose());
-        artworkMaterial?.dispose();
-        artworkTexture?.dispose();
+        youtubeFront?.dispose();
+        youtubeSide?.dispose();
         videoTex.dispose();
         projection?.dispose();
         finishes?.dispose();
@@ -1208,7 +1215,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         disposeGraphics();
       }
     };
-  }, [hall, movie, trailerSrc, youtubeId, trailerArtwork, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat]);
+  }, [hall, movie, trailerSrc, youtubeId, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat]);
 
   const selectedSeats = seats.filter((s) => selectedIds.includes(s.id));
   const totalRupees = selectedSeats.reduce((sum, s) => sum + s.price, 0);
