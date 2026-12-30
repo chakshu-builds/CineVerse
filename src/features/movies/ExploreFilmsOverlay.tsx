@@ -279,7 +279,6 @@ export function ExploreFilmsOverlay({
               />
               <input
                 ref={inputRef}
-              aria-label="Search movies"
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
