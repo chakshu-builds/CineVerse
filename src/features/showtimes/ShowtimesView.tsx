@@ -477,7 +477,7 @@ export function ShowtimesView({
                   </div>
 
                   {/* Right: 3 Showtime Buttons */}
-                  <div className="grid grid-cols-3 gap-1.5 px-5 sm:gap-2.5 pb-4 md:flex md:items-center md:gap-3 md:px-6 md:py-0">
+                  <div className="grid grid-cols-3 gap-1.5 px-5 sm:gap-2.5 pb-4 lg:flex lg:flex-wrap lg:items-center lg:gap-3 lg:px-6 lg:py-0">
                     {visibleShows.map((show) => {
                       const expired = isScreeningExpired(show.screeningDate, show.showtime);
                       const query = new URLSearchParams({
@@ -515,7 +515,7 @@ export function ShowtimesView({
                             warmTheatre();
                             startTheatreNavigation(() => router.push(href));
                           }}
-                          className={`flex min-w-0 cursor-pointer flex-col items-center justify-center rounded-[8px] border px-1.5 py-2.5 transition-colors active:brightness-125 sm:min-w-[122px] sm:px-3.5 ${
+                          className={`flex min-w-0 cursor-pointer flex-col items-center justify-center rounded-[8px] border px-1.5 py-2.5 transition-colors active:brightness-125 lg:min-w-[112px] sm:px-3.5 ${
                             expired
                               ? "cursor-not-allowed border-white/10 bg-[#080808]/40 opacity-40"
                               : "border-[#C6A36B]/55 bg-[#080808]/50 hover:border-[#C6A36B] hover:bg-[#650E24]"

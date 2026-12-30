@@ -203,7 +203,7 @@ function LocationModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 px-4 py-6 backdrop-blur-md"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-6 sm:backdrop-blur-md"
           onClick={onClose}
         >
           <motion.div
@@ -215,7 +215,7 @@ function LocationModal({
             role="dialog"
             aria-modal="true"
             aria-label="Choose your city"
-            className="relative flex max-h-[85dvh] w-[88vw] max-w-[1160px] flex-col overflow-hidden rounded-[24px] border border-[#C6A36B]/40 bg-[radial-gradient(ellipse_at_top_left,rgba(101,14,36,0.42),rgba(10,10,12,0.97)_58%)] text-[#F4EEE4] shadow-[0_28px_90px_rgba(0,0,0,0.88)] backdrop-blur-xl"
+            className="relative flex max-h-[calc(100dvh-1.5rem)] w-full sm:max-h-[85dvh] sm:w-[88vw] max-w-[1160px] flex-col overflow-hidden rounded-[24px] border border-[#C6A36B]/40 bg-[radial-gradient(ellipse_at_top_left,rgba(101,14,36,0.42),rgba(10,10,12,0.97)_58%)] text-[#F4EEE4] shadow-[0_28px_90px_rgba(0,0,0,0.88)] backdrop-blur-xl"
           >
             {/* Top-right close icon */}
             <button

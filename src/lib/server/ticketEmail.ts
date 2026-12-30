@@ -290,7 +290,4 @@ export async function sendTicketViaGmail(
   if (!accepted || receipt.rejected.length || !status) {
     throw new Error("SMTP did not accept the ticket recipient");
   }
-  console.info(
-    `[send-ticket] SMTP ${status[0]} accepted=1 pdfBytes=${pdfBuffer.length}`
-  );
 }

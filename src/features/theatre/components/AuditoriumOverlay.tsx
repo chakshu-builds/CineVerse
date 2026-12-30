@@ -34,7 +34,7 @@ export function AuditoriumNavbar({
   onToggleFullscreen: () => void;
 }) {
   return (
-    <header className="pointer-events-auto absolute inset-x-0 top-0 z-20 flex h-[64px] items-center justify-between border-b border-white/10 bg-[#080808]/65 px-4 backdrop-blur-xl sm:px-6">
+    <header className="pointer-events-auto absolute inset-x-0 top-[env(safe-area-inset-top)] z-20 flex h-[64px] items-center justify-between border-b border-white/10 bg-[#080808]/65 px-4 backdrop-blur-xl sm:px-6">
       <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
         <Link
           href={backHref}
@@ -85,7 +85,7 @@ export function SeatSelectionCard({
   onToggleSelect: () => void;
 }) {
   return (
-    <div className="pointer-events-auto absolute top-[82px] right-4 z-20 w-[min(264px,calc(100%-32px))] rounded-[18px] border border-[#C6A36B]/45 bg-[#080808]/72 p-4 shadow-[0_18px_48px_rgba(0,0,0,0.68)] backdrop-blur-md transition-[opacity,transform] duration-[250ms] sm:backdrop-blur-[24px] sm:right-6">
+    <div className="pointer-events-auto absolute top-[calc(82px+env(safe-area-inset-top))] right-4 z-20 w-[min(264px,calc(100%-32px))] rounded-[18px] border border-[#C6A36B]/45 bg-[#080808]/72 max-h-[max(120px,calc(100dvh-160px-env(safe-area-inset-top)))] overflow-y-auto p-4 shadow-[0_18px_48px_rgba(0,0,0,0.68)] backdrop-blur-md transition-[opacity,transform] duration-[250ms] sm:backdrop-blur-[24px] sm:right-6">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="font-sans text-[12px] font-medium text-[#C6A36B]">

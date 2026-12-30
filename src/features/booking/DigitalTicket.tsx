@@ -32,7 +32,7 @@ export function DigitalTicket({ ticket }: { ticket: ConfirmedTicketRecord }) {
 
   return (
     <div className="relative mx-auto w-full max-w-[920px] overflow-hidden rounded-[18px] border border-[#C6A36B]/55 bg-gradient-to-br from-[#2B0813] via-[#17090E] to-[#121013] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_240px]">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(160px,28%)]">
         {/* Left + Center Section */}
         <div className="relative flex flex-col justify-between p-5 sm:p-7">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
@@ -70,7 +70,7 @@ export function DigitalTicket({ ticket }: { ticket: ConfirmedTicketRecord }) {
               <div className="my-5 border-b border-[#C6A36B]/25" />
 
               {/* Four Ticket Info Groups */}
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <p className="font-sans text-[10px] font-semibold tracking-[0.14em] text-[#A39C94] uppercase">
                     Class

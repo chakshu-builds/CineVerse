@@ -1,3 +1,4 @@
+import { socialImage } from "@/config/site";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -25,10 +26,14 @@ export async function generateMetadata({
   if (!movie) {
     return { title: "Movie Not Found — CineVerse" };
   }
+  const title = movie.title + " — CineVerse";
+  const description = movie.overview ?? "Discover " + movie.title + " on CineVerse.";
+  const url = "/movies/" + encodeURIComponent(movie.slug);
   return {
-    title: `${movie.title} — CineVerse`,
-    description:
-      movie.overview ?? `Discover ${movie.title} on CineVerse.`,
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title, description, url, images: [movie.backdrop ?? movie.poster ?? socialImage] },
   };
 }
 

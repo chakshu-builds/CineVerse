@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Manrope, Playfair_Display } from "next/font/google";
 import { LocationProvider } from "@/features/location/LocationContext";
+import { siteDescription, siteTitle, siteUrl, socialImage } from "@/config/site";
 import "./globals.css";
 
 const cormorant = Cormorant_Garamond({
@@ -28,8 +29,11 @@ const manrope = Manrope({
 export const viewport: Viewport = { viewportFit: "cover", interactiveWidget: "resizes-content" };
 
 export const metadata: Metadata = {
-  title: "CINEVERSE — Beyond the Screen",
-  description: "An immersive private cinema experience.",
+  metadataBase: new URL(siteUrl),
+  title: siteTitle,
+  description: siteDescription,
+  openGraph: { title: siteTitle, description: siteDescription, type: "website", siteName: "CineVerse", images: [socialImage] },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({

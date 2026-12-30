@@ -1,3 +1,4 @@
+import { socialImage } from "@/config/site";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getMovieBySlugOrId } from "@/features/movies/catalogue";
@@ -23,9 +24,14 @@ export async function generateMetadata({
   if (!movie) {
     return { title: "Showtimes Not Found — CineVerse" };
   }
+  const title = movie.title + " Showtimes — CineVerse";
+  const description = "Select a cinema and showtime for " + movie.title + " on CineVerse.";
+  const url = "/movies/" + encodeURIComponent(movie.slug) + "/showtimes";
   return {
-    title: `${movie.title} Showtimes — CineVerse`,
-    description: `Select a cinema and showtime for ${movie.title} on CineVerse.`,
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title, description, url, images: [movie.backdrop ?? movie.poster ?? socialImage] },
   };
 }
 

@@ -182,7 +182,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     }
 
     const isMobile = window.innerWidth < 768;
-    const maxDpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+    const touchDevice = window.matchMedia("(pointer: coarse)").matches;
+    const maxDpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : touchDevice ? 1.65 : 2);
     renderer.setPixelRatio(maxDpr);
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = T.ACESFilmicToneMapping;

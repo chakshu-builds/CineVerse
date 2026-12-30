@@ -36,6 +36,10 @@ const nextConfig = {
     );
     return [
       ...assetHeaders,
+      ...["booking", "bookings", "my-bookings", "ticket", "admin", "book", "imax", "screenx"].map(path => ({
+        source: "/" + path + "/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      })),
       {
         source: "/api/send-ticket",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],

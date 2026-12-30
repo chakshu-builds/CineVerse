@@ -159,7 +159,7 @@ function BookingSuccessViewContent({ bookingId }: { bookingId: string }) {
 
   return (
     <div
-      className="relative flex min-h-[100dvh] flex-col overflow-x-hidden bg-[#080808] text-[#F4EEE4] lg:h-[100dvh] lg:overflow-hidden"
+      className="relative flex min-h-[100dvh] flex-col overflow-x-hidden bg-[#080808] text-[#F4EEE4] [@media(min-width:1024px)_and_(min-height:850px)]:h-[100dvh] [@media(min-width:1024px)_and_(min-height:850px)]:overflow-hidden"
       style={{
         backgroundImage:
           "radial-gradient(circle at 50% 24%, rgba(101, 14, 36, 0.36) 0%, rgba(8, 8, 8, 0) 62%)",
