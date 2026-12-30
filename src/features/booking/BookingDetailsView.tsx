@@ -343,7 +343,7 @@ function BookingDetailsViewContent() {
                   onChange={(e) => setFullName(e.target.value)}
                   onBlur={() => setTouched((t) => ({ ...t, fullName: true }))}
                   placeholder="Enter your full name"
-                  className="h-full w-full bg-transparent font-sans text-[15px] text-[#F4EEE4] placeholder:text-[#A39C94]/70 focus:outline-none"
+                  className="h-full w-full bg-transparent font-sans text-base sm:text-[15px] text-[#F4EEE4] placeholder:text-[#A39C94]/70 focus:outline-none"
                 />
               </div>
               {touched.fullName && errors.nameErr && (
@@ -381,7 +381,7 @@ function BookingDetailsViewContent() {
                   onChange={(e) => setEmail(e.target.value)}
                   onBlur={() => setTouched((t) => ({ ...t, email: true }))}
                   placeholder="you@example.com"
-                  className="h-full w-full bg-transparent font-sans text-[15px] text-[#F4EEE4] placeholder:text-[#A39C94]/70 focus:outline-none"
+                  className="h-full w-full bg-transparent font-sans text-base sm:text-[15px] text-[#F4EEE4] placeholder:text-[#A39C94]/70 focus:outline-none"
                 />
               </div>
               {touched.email && errors.emailErr && (
@@ -427,7 +427,7 @@ function BookingDetailsViewContent() {
                   }
                   onBlur={() => setTouched((t) => ({ ...t, mobile: true }))}
                   placeholder="Enter mobile number"
-                  className="h-full w-full bg-transparent font-sans text-[15px] text-[#F4EEE4] placeholder:text-[#A39C94]/70 focus:outline-none"
+                  className="h-full w-full bg-transparent font-sans text-base sm:text-[15px] text-[#F4EEE4] placeholder:text-[#A39C94]/70 focus:outline-none"
                 />
               </div>
               {touched.mobile && errors.mobileErr && (

@@ -38,7 +38,6 @@ export function MyBookingsView() {
 
 function BookingsList({ hydrated }: { hydrated: boolean }) {
   const [tab, setTab] = useState<TabKey>("upcoming");
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bookingsData, setBookingsData] = useState(() => {
     if (!hydrated) {
@@ -54,15 +53,13 @@ function BookingsList({ hydrated }: { hydrated: boolean }) {
   const [downloadingRef, setDownloadingRef] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  const fetchBookings = useCallback(async () => {
+  const refreshBookings = useCallback(() => {
     try {
       const data = listLocalBookings();
       setBookingsData(data);
       setError(null);
     } catch {
       setError("Unable to load your bookings right now.");
-    } finally {
-      setLoading(false);
     }
   }, []);
 
@@ -99,7 +96,7 @@ function BookingsList({ hydrated }: { hydrated: boolean }) {
     }
   };
 
-  const handleConfirmCancel = async () => {
+  const handleConfirmCancel = () => {
     if (!cancelTarget || cancelling) return;
     setCancelling(true);
     try {
@@ -112,7 +109,7 @@ function BookingsList({ hydrated }: { hydrated: boolean }) {
       setCancelTarget(null);
       setCancelling(false);
       setToastMsg("Booking cancelled and seats released.");
-      await fetchBookings();
+      refreshBookings();
     } catch {
       setToastMsg("Unable to cancel this booking.");
       setCancelling(false);
@@ -234,26 +231,14 @@ function BookingsList({ hydrated }: { hydrated: boolean }) {
           </div>
         )}
 
-        {/* Loading Skeletons */}
-        {loading && (
-          <div className="mt-8 space-y-5">
-            {[0, 1].map((i) => (
-              <div
-                key={i}
-                className="h-[220px] animate-pulse rounded-[16px] border border-[#C6A36B]/20 bg-[#141414]"
-              />
-            ))}
-          </div>
-        )}
-
-        {error && !loading && (
+        {error && (
           <div className="mt-8 rounded-[14px] border border-[#E57373]/40 bg-[#650E24]/25 p-6 font-sans text-sm text-[#F4EEE4]">
             {error}
           </div>
         )}
 
         {/* Empty States */}
-        {!loading && !error && activeList.length === 0 && (
+        {!error && activeList.length === 0 && (
           <div className="mt-14 flex flex-col items-center justify-center rounded-[16px] border border-[#C6A36B]/20 bg-[#141414]/65 px-6 py-16 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[#C6A36B]/35 bg-[#650E24]/25 text-[#C6A36B]">
               <Ticket className="h-7 w-7" strokeWidth={1.5} />
@@ -283,7 +268,7 @@ function BookingsList({ hydrated }: { hydrated: boolean }) {
         )}
 
         {/* Booking Ticket Cards */}
-        {!loading && !error && activeList.length > 0 && (
+        {!error && activeList.length > 0 && (
           <div className="mt-8 space-y-6">
             {activeList.map((item) => {
               const isCancelled = item.status === "CANCELLED";

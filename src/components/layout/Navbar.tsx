@@ -62,8 +62,7 @@ export function Navbar({
   // Focus search input when opened
   useEffect(() => {
     if (!searchOpen) return;
-    const timer = window.setTimeout(() => searchInputRef.current?.focus(), 40);
-    return () => window.clearTimeout(timer);
+    searchInputRef.current?.focus({ preventScroll: true });
   }, [searchOpen]);
 
   // Close popovers / drawer on Escape and outside click

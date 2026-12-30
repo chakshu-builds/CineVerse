@@ -119,11 +119,20 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   }, []);
   const [activeSeat, setActiveSeat] = useState<HallSeat | null>(null);
-  const [hoveredInfo, setHoveredInfo] = useState<{
-    seat: HallSeat;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [hoveredSeat, setHoveredSeat] = useState<HallSeat | null>(null);
+  const tooltip = useRef<HTMLDivElement | null>(null);
+  const hoverPosition = useRef({ x: 0, y: 0 });
+  const positionTooltip = useCallback(() => {
+    const node = tooltip.current;
+    if (!node) return;
+    const { x, y } = hoverPosition.current;
+    node.style.left = Math.max(8, Math.min(window.innerWidth - 180, x + 14)) + "px";
+    node.style.top = Math.max(68, y - 46) + "px";
+  }, []);
+  const connectTooltip = useCallback((node: HTMLDivElement | null) => {
+    tooltip.current = node;
+    positionTooltip();
+  }, [positionTooltip]);
   const [holdSeconds, setHoldSeconds] = useState(HOLD_DURATION_MS / 1000);
   const [inPov, setInPov] = useState(false);
   const [lightingMode] = useState<"preshow" | "movie">("preshow");
@@ -855,7 +864,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       }
       seatHoverLight.intensity = 0;
       renderer.domElement.style.cursor = dragging ? "grabbing" : "grab";
-      setHoveredInfo(null);
+      setHoveredSeat(null);
     };
 
     const onDown = (e: PointerEvent) => {
@@ -932,6 +941,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         return;
       }
       if (hoveredSeatId !== seat.id) {
+        setHoveredSeat(seat);
         if (hoveredSeatId) {
           const prevId = hoveredSeatId;
           const prevSeat = seatsById.get(prevId);
@@ -954,7 +964,9 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         }
       }
       renderer.domElement.style.cursor = seat.booked ? "not-allowed" : "pointer";
-      setHoveredInfo({ seat, x: clientX, y: clientY });
+      hoverPosition.current.x = clientX;
+      hoverPosition.current.y = clientY;
+      positionTooltip();
     };
 
     const onUp = (e: PointerEvent) => {
@@ -1215,7 +1227,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         disposeGraphics();
       }
     };
-  }, [hall, movie, trailerSrc, youtubeId, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat]);
+  }, [hall, movie, trailerSrc, youtubeId, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat, positionTooltip]);
 
   const selectedSeats = seats.filter((s) => selectedIds.includes(s.id));
   const totalRupees = selectedSeats.reduce((sum, s) => sum + s.price, 0);
@@ -1314,24 +1326,21 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       )}
 
       {/* Compact Hover Tooltip */}
-      {hoveredInfo && !inPov && (
+      {hoveredSeat && !inPov && (
         <div
           className="pointer-events-none fixed z-30 rounded-lg border border-[#C6A36B]/50 bg-[#0D090B]/92 px-3 py-1.5 sm:backdrop-blur-md shadow-lg"
-          style={{
-            left: Math.min(window.innerWidth - 180, hoveredInfo.x + 14),
-            top: Math.max(68, hoveredInfo.y - 46),
-          }}
+          ref={connectTooltip}
         >
           <p className="font-sans text-[12px] font-semibold text-[#F4EEE4]">
-            Seat {hoveredInfo.seat.id}{" "}
+            Seat {hoveredSeat.id}{" "}
             <span className="font-normal text-[#C6A36B]">
-              · {hoveredInfo.seat.category}
+              · {hoveredSeat.category}
             </span>
           </p>
           <p className="font-sans text-[11px] text-[#A39C94]">
-            {hoveredInfo.seat.booked
+            {hoveredSeat.booked
               ? "Unavailable"
-              : `${selectedIds.includes(hoveredInfo.seat.id) ? "Selected" : "Available"} · ₹${hoveredInfo.seat.price}`}
+              : `${selectedIds.includes(hoveredSeat.id) ? "Selected" : "Available"} · ₹${hoveredSeat.price}`}
           </p>
         </div>
       )}

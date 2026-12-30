@@ -244,8 +244,8 @@ function LocationModal({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search for a city"
-                    autoFocus
-                    className="h-11 w-full rounded-[8px] border border-[#F4EEE4]/20 bg-[#080808]/60 pr-4 pl-11 font-sans text-[14px] text-[#F4EEE4] placeholder-[#A39C94] outline-none transition-colors focus:border-[#C6A36B]"
+                    aria-label="Search for a city"
+                    className="h-11 w-full rounded-[8px] border border-[#F4EEE4]/20 bg-[#080808]/60 pr-4 pl-11 font-sans text-base sm:text-sm text-[#F4EEE4] placeholder-[#A39C94] outline-none transition-colors focus:border-[#C6A36B]"
                   />
                 </div>
                 <button

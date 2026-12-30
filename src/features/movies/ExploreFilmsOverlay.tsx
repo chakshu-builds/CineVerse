@@ -143,15 +143,14 @@ export function ExploreFilmsOverlay({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    if (autoFocusSearch) {
+    const previousFocus = document.activeElement;
+    if (autoFocusSearch && !window.matchMedia("(pointer: coarse)").matches) {
       inputRef.current?.focus({ preventScroll: true });
-      return () => {
-        document.body.style.overflow = prevOverflow;
-      };
     }
 
     return () => {
       document.body.style.overflow = prevOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
     };
   }, [open, autoFocusSearch]);
 
@@ -221,7 +220,7 @@ export function ExploreFilmsOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="Explore Films"
-      className="fixed inset-0 top-0 left-0 right-0 bottom-0 z-[90] m-0 flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#080808] text-[#F4EEE4]"
+      className="fixed inset-0 z-[90] flex max-h-dvh w-full flex-col overflow-hidden bg-[#080808] text-[#F4EEE4]"
       style={{
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
@@ -242,7 +241,7 @@ export function ExploreFilmsOverlay({
         <button
           type="button"
           onClick={onClose}
-          className="cursor-pointer focus:outline-none"
+          className="cv-focus-ring cursor-pointer"
           aria-label="Return to homepage"
         >
           <CineVerseLogo />
@@ -252,7 +251,7 @@ export function ExploreFilmsOverlay({
           type="button"
           onClick={onClose}
           aria-label="Close Explore Films"
-          className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#C6A36B]/35 bg-black/35 text-[#F4EEE4]/90 transition-colors duration-[250ms] hover:border-[#C6A36B] hover:text-[#C6A36B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A36B]"
+          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[#C6A36B]/35 bg-black/35 text-[#F4EEE4]/90 transition-colors duration-[250ms] hover:border-[#C6A36B] hover:text-[#C6A36B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A36B]"
         >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
@@ -280,6 +279,7 @@ export function ExploreFilmsOverlay({
               />
               <input
                 ref={inputRef}
+              aria-label="Search movies"
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
