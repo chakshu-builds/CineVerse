@@ -7,6 +7,7 @@ import { useRouteIntent } from "@/hooks/useRouteIntent";
 import { takeTheatreTrailer } from "@/lib/media/theatreTrailerWarmup";
 import { getTrailerPath } from "@/lib/media/trailers";
 import * as T from "three";
+import { batchStaticHallMeshes } from "@/features/theatre/renderers/batchStaticHallMeshes";
 import {
   HeadMovement,
   LOOK_EPSILON,
@@ -82,6 +83,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
   const panoramic = hall.slug === "screenx";
   const SeatCard = panoramic ? ScreenXSeatCard : SeatSelectionCard;
   const imax = hall.slug === "imax";
+  const optimizeHall = panoramic || imax;
   const router = useRouter();
   const prefetch = useRouteIntent();
   const navigationStarted = useRef(false);
@@ -184,7 +186,10 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
 
     const isMobile = window.innerWidth < 768;
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
-    const maxDpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : touchDevice ? 1.65 : 2);
+    const dprLimit = optimizeHall
+      ? (isMobile ? 1 : 1.25)
+      : (isMobile ? 1.5 : touchDevice ? 1.65 : 2);
+    const maxDpr = Math.min(window.devicePixelRatio || 1, dprLimit);
     renderer.setPixelRatio(maxDpr);
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -271,6 +276,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     };
     window.addEventListener("pointerdown", unlockAudio, { once: true, passive: true });
     window.addEventListener("keydown", unlockAudio, { once: true, passive: true });
+    // Three.js marks this shared texture dirty from decoded-frame callbacks.
     const videoTex = new T.VideoTexture(video);
     videoTex.colorSpace = T.SRGBColorSpace;
     videoTex.flipY = false;
@@ -372,7 +378,13 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       );
     };
 
-    const applySeatMaterial = (seatId: string, state: "default" | "hover" | "selected" | "booked") => {
+    type SeatVisual = keyof typeof colors;
+    const seatVisuals = new Map<string, SeatVisual>();
+    const applySeatMaterial = (seatId: string, state: SeatVisual) => {
+      if (optimizeHall) {
+        if (seatVisuals.get(seatId) === state) return;
+        seatVisuals.set(seatId, state);
+      }
       const meshes = seatMeshesById.get(seatId);
       if (!meshes) return;
       for (const m of meshes) {
@@ -543,7 +555,10 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
 
         // Batch matching GLB primitives without replacing their PBR materials.
         const groups = new Map<string, T.Mesh[]>();
+        const batchedSeatMeshes = new Set<T.Mesh>();
         for (const chair of rawChairs) for (const mesh of chair.meshes) {
+          if (optimizeHall && batchedSeatMeshes.has(mesh)) continue;
+          if (optimizeHall) batchedSeatMeshes.add(mesh);
           const key = mesh.geometry.uuid + (mesh.material as T.Material).uuid;
           const list = groups.get(key) ?? [];
           list.push(mesh);
@@ -555,8 +570,16 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           meshes.forEach((mesh, index) => {
             batch.setMatrixAt(index, mesh.matrixWorld);
             mesh.visible = false;
-            if (isFabricMesh(mesh)) fabric.set(mesh, { batch, index });
+            if (isFabricMesh(mesh)) {
+              fabric.set(mesh, { batch, index });
+              if (optimizeHall) batch.setColorAt(index, colors.default);
+            }
           });
+          if (optimizeHall) {
+            batch.instanceMatrix.needsUpdate = true;
+            batch.computeBoundingSphere();
+            if (batch.instanceColor) batch.instanceColor.setUsage(T.DynamicDrawUsage);
+          }
           scene.add(batch);
         }
 
@@ -604,7 +627,18 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
           finishes = finishScreenX(root, rawChairs.map(chair => chair.node), videoTex);
         }
         syncScreenMats();
+        if (optimizeHall) {
+          for (const mesh of origScreenMats.keys()) batchedSeatMeshes.add(mesh);
+          for (const batch of batchStaticHallMeshes(root, batchedSeatMeshes)) scene.add(batch);
+        }
         scene.add(root);
+        if (optimizeHall) {
+          // Geometry and light transforms are static after the model is attached.
+          scene.updateMatrixWorld(true);
+          scene.matrixWorldAutoUpdate = false;
+          renderer.shadowMap.autoUpdate = false;
+          renderer.shadowMap.needsUpdate = true;
+        }
         // Position camera on the stage right in front of the screen facing ALL seating rows front-to-back
         if (parsedSeats.length > 0 && hasScreenBox) {
           const sCenter = screenBox.getCenter(new T.Vector3());
@@ -678,6 +712,9 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const hits: T.Intersection[] = [];
     const hoverCenter = new T.Vector3();
     let hoverFrame = 0;
+    let hoverPending = false;
+    let hoverX = 0;
+    let hoverY = 0;
     const povTransition = {
       targetPos: new T.Vector3(),
       targetPitch: 0,
@@ -712,6 +749,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     const clearHover = () => {
       cancelAnimationFrame(hoverFrame);
       hoverFrame = 0;
+      hoverPending = false;
+      if (optimizeHall && !hoveredSeatId) return;
       if (hoveredSeatId) {
         const prevId = hoveredSeatId;
         hoveredSeatId = null;
@@ -777,6 +816,12 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         return;
       }
       if (e.pointerType === "touch") return;
+      if (optimizeHall) {
+        hoverX = e.clientX;
+        hoverY = e.clientY;
+        hoverPending = true;
+        return;
+      }
       cancelAnimationFrame(hoverFrame);
       hoverFrame = requestAnimationFrame(() => {
         hoverFrame = 0;
@@ -808,6 +853,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         if (box && !seat.booked) {
           box.getCenter(hoverCenter);
           seatHoverLight.position.set(hoverCenter.x, box.max.y + 0.55, hoverCenter.z);
+          if (optimizeHall) seatHoverLight.updateMatrixWorld();
           seatHoverLight.intensity = 3.2;
         } else {
           seatHoverLight.intensity = 0;
@@ -924,12 +970,14 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
       const dt = Math.min(0.12, lastFrame ? (now - lastFrame) / 1000 : 1 / 60);
       lastFrame = now;
       frames++;
-      if (now - sampleStart > 1800) {
+      if (now - sampleStart > 1800 && (!optimizeHall || (!dragging && !povTransition.active))) {
         const fps = 1000 * frames / (now - sampleStart);
         const current = renderer.getPixelRatio();
         recoveryWindows = fps > 55 ? recoveryWindows + 1 : 0;
-        const adjustment = fps < 32 ? -0.25 : recoveryWindows >= 3 ? 0.25 : 0;
-        const next = T.MathUtils.clamp(current + adjustment, 0.75, maxDpr);
+        const step = optimizeHall ? 0.125 : 0.25;
+        const pressureFps = optimizeHall ? 45 : 32;
+        const adjustment = fps < pressureFps ? -step : recoveryWindows >= 3 ? step : 0;
+        const next = T.MathUtils.clamp(current + adjustment, optimizeHall ? Math.min(0.75, maxDpr) : 0.75, maxDpr);
         if (current !== next) {
           recoveryWindows = 0;
           renderer.setPixelRatio(next);
@@ -983,6 +1031,10 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         const nextFov = T.MathUtils.damp(camera.fov, targetFov, 10, dt);
         camera.fov = Math.abs(nextFov - targetFov) < 0.01 ? targetFov : nextFov;
         camera.updateProjectionMatrix();
+      }
+      if (hoverPending) {
+        hoverPending = false;
+        if (!dragging && !inPovRef && !povTransition.active) updateHover(hoverX, hoverY);
       }
       if (finishes) finishes.spill.value = video.paused || video.readyState < 2 ? 0 : 1;
       if (composer) composer.render();
@@ -1051,7 +1103,7 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
         disposeGraphics();
       }
     };
-  }, [hall, movie, movieParam, basePrice, screeningId, panoramic, imax, toggleSeat]);
+  }, [hall, movie, movieParam, basePrice, screeningId, panoramic, imax, optimizeHall, toggleSeat]);
 
   const selectedSeats = seats.filter((s) => selectedIds.includes(s.id));
   const totalRupees = selectedSeats.reduce((sum, s) => sum + s.price, 0);
