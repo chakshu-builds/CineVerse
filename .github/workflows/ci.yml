@@ -9,34 +9,8 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16.8-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_test_password
-          POSTGRES_DB: cineverse_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DATABASE_URL: postgresql://postgres:ci_test_password@127.0.0.1:5432/cineverse_test?sslmode=disable
-      DIRECT_URL: postgresql://postgres:ci_test_password@127.0.0.1:5432/cineverse_test?sslmode=disable
-      CINEVERSE_SESSION_SECRET: ci-test-session-secret-0123456789abcdef0123456789abcdef
-      CINEVERSE_TICKET_HMAC_SECRET: ci-test-ticket-hmac-secret-0123456789abcdef0123456789
-      CINEVERSE_HOLD_MINUTES: "5"
-      CINEVERSE_DEMO_FEE_PAISE: "2900"
-      CRON_SECRET: ci-test-cron-secret
-      CINEVERSE_TEST_URL: http://127.0.0.1:3005
-
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -45,34 +19,24 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Generate Prisma client
-        run: npx prisma generate
-
       - name: Run ESLint
         run: npm run lint
 
-      - name: Run TypeScript type check
-        run: npx tsc --noEmit
+      - name: Generate route types and run TypeScript
+        run: |
+          npm exec -- next typegen
+          npm exec -- tsc --noEmit
 
       - name: Build production bundle
         run: npm run build
 
-      - name: Deploy migrations and seed isolated test database
-        run: |
-          npx prisma migrate deploy
-          node prisma/seed.mjs
-
       - name: Start server and run integration tests
         run: |
-          npx next start -p 3005 &
+          npm run start -- --hostname 127.0.0.1 --port 3005 > /tmp/cineverse-ci.log 2>&1 &
           SERVER_PID=$!
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3005/api/movies >/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          node --test tests/booking.integration.test.mjs tests/phase4_admin.integration.test.mjs
-          TEST_EXIT=$?
-          kill $SERVER_PID || true
-          exit $TEST_EXIT
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --retry 20 --retry-delay 1 --retry-connrefused             http://127.0.0.1:3005/robots.txt >/dev/null; then
+            cat /tmp/cineverse-ci.log
+            exit 1
+          fi
+          node --test tests/production.integration.test.mjs

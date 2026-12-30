@@ -73,8 +73,10 @@ function BookingSuccessViewContent({ bookingId }: { bookingId: string }) {
   useEffect(() => {
     if (!initialTicket) return;
     const controller = new AbortController();
-    const frame = requestAnimationFrame(() => setStageReady(true));
-    void sendTicketEmail(initialTicket, false, controller.signal);
+    const frame = requestAnimationFrame(() => {
+      setStageReady(true);
+      void sendTicketEmail(initialTicket, false, controller.signal);
+    });
     return () => {
       controller.abort();
       cancelAnimationFrame(frame);

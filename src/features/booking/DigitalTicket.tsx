@@ -129,8 +129,11 @@ export function DigitalTicket({ ticket }: { ticket: ConfirmedTicketRecord }) {
 
           <div className="flex h-[156px] w-[156px] items-center justify-center rounded-[12px] bg-[#F4EEE4] p-2.5 shadow-inner">
             {qrDataUrl ? (
-              <img
+              <Image
                 src={qrDataUrl}
+                width={320}
+                height={320}
+                unoptimized
                 alt={`Demo ticket QR code ${ticket.bookingRef}`}
                 className="h-full w-full object-contain"
                 style={{ imageRendering: "pixelated" }}

@@ -152,7 +152,7 @@ export function OpeningSequence({ onComplete }: OpeningSequenceProps) {
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [finish]);
+  }, [finish, isReducedMotion]);
 
   const isCounting = stage === "counting";
   const isBrand = stage === "brand";
