@@ -1,7 +1,7 @@
 "use client";
 
 import { bindNativeTrailer } from "@/lib/media/nativeTrailer";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 const previewWindows: Record<string, { start: number; end: number }> = {
   ramayana: { start: 27, end: 55 },
@@ -21,12 +21,19 @@ interface HeroTrailerProps {
 
 export function HeroTrailer({ videoRef, source, movieId, muted, playbackAllowed, onReady, onError }: HeroTrailerProps) {
   const [ready, setReady] = useState(false);
+  const frameRequest = useRef<number | null>(null);
+  const hasFrame = useRef(false);
   const preview = previewWindows[movieId];
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    return bindNativeTrailer(video, source);
+    const release = bindNativeTrailer(video, source);
+    return () => {
+      if (frameRequest.current !== null) video.cancelVideoFrameCallback?.(frameRequest.current);
+      frameRequest.current = null;
+      release();
+    };
   }, [source, videoRef]);
 
   return (
@@ -35,23 +42,36 @@ export function HeroTrailer({ videoRef, source, movieId, muted, playbackAllowed,
       muted={muted}
       loop
       playsInline
-      preload="metadata"
+      preload="auto"
       aria-hidden="true"
       onLoadedMetadata={event => { if (preview) event.currentTarget.currentTime = preview.start; }}
       onCanPlay={event => {
-        if (playbackAllowed.current && !document.hidden) {
+        if (event.currentTarget.paused && playbackAllowed.current && !document.hidden) {
           void event.currentTarget.play().catch(() => {});
         }
       }}
-      onPlaying={() => { setReady(true); onReady(); }}
+      onPlaying={event => {
+        if (hasFrame.current || frameRequest.current !== null) return;
+        const video = event.currentTarget;
+        const reveal = () => {
+          frameRequest.current = null;
+          hasFrame.current = true;
+          setReady(true);
+          onReady();
+        };
+        if (typeof video.requestVideoFrameCallback === "function") {
+          frameRequest.current = video.requestVideoFrameCallback(reveal);
+        } else {
+          reveal();
+        }
+      }}
       onError={onError}
       onTimeUpdate={event => {
         if (preview && event.currentTarget.currentTime >= preview.end) {
           event.currentTarget.currentTime = preview.start;
         }
       }}
-      style={movieId === "king" ? { transform: "scale(1.35)", transformOrigin: "center center" } : undefined}
-      className={"absolute inset-0 z-[4] h-full w-full object-cover object-center transition-opacity duration-500 " + (ready ? "opacity-100" : "opacity-0")}
+      className={"hero-native-video absolute inset-0 z-[4] h-full w-full object-cover object-center transition-opacity duration-500 " + (movieId === "king" ? "hero-native-video-king " : "") + (ready ? "opacity-100" : "opacity-0")}
     />
   );
 }

@@ -645,12 +645,12 @@ export function FeaturedMovieHero({
         {/* Single active YouTube IFrame API player for remaining movies */}
         {shouldRenderHeroYouTube && activeYoutubeKey ? (
           <div
-            className="pointer-events-none absolute inset-0 z-[3] overflow-hidden bg-transparent transition-opacity duration-[600ms]"
+            className="hero-embed-frame pointer-events-none absolute inset-0 z-[3] overflow-hidden bg-transparent transition-opacity duration-[600ms]"
             style={{ opacity: ytPlayingKey === activeYoutubeKey ? 1 : 0 }}
           >
             <div
               ref={ytContainerRef}
-              className="absolute left-1/2 top-1/2 h-[max(100dvh,56.25vw)] w-[max(100vw,177.78dvh)] max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 scale-[1.15] [&>iframe]:h-full [&>iframe]:w-full [&>iframe]:max-h-none [&>iframe]:max-w-none"
+              className="hero-embed-player absolute left-1/2 top-1/2 h-[max(100dvh,56.25vw)] w-[max(100vw,177.78dvh)] max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 scale-[1.15] [&>iframe]:h-full [&>iframe]:w-full [&>iframe]:max-h-none [&>iframe]:max-w-none"
             />
           </div>
         ) : (
@@ -688,7 +688,7 @@ export function FeaturedMovieHero({
       </div>
 
       {/* Row 2: Movie Details (vertically centered in allocated grid area: ~15–58% desktop) */}
-      <div className="relative z-20 flex min-h-0 min-w-0 w-full items-center justify-between gap-6 px-4 py-6 sm:px-5 lg:px-[4%] lg:py-4">
+      <div className="hero-details relative z-20 flex min-h-0 min-w-0 w-full items-center justify-between gap-6 px-4 py-6 sm:px-5 lg:px-[4%] lg:py-4">
         <div ref={copyRef} className="min-w-0 w-full max-w-[580px]">
           {/* A. Movie Status */}
           <div className="flex items-center gap-3">

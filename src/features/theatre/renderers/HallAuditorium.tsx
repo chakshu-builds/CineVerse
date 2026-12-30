@@ -4,6 +4,7 @@
 import React, { useEffect, useCallback, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRouteIntent } from "@/hooks/useRouteIntent";
+import { takeTheatreTrailer } from "@/lib/media/theatreTrailerWarmup";
 import { getTrailerPath } from "@/lib/media/trailers";
 import * as T from "three";
 import {
@@ -243,7 +244,8 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     // Video projection setup
     // Reuse the ScreenX player across development effect replays. The stream
     // disposer releases its source and listeners on each teardown.
-    const video = panoramic && videoElRef.current ? videoElRef.current : document.createElement("video");
+    const trailerSrc = getTrailerPath(movie?.localId ?? movieParam, movie?.localTrailerSrc);
+    const video = takeTheatreTrailer(trailerSrc) ?? (panoramic ? videoElRef.current : null) ?? document.createElement("video");
     let allowAudio = false;
     try {
       allowAudio = window.sessionStorage.getItem("cineverse:allowHallAudio") === "1";
@@ -306,7 +308,6 @@ function HallScene({ hall }: { hall: ReturnType<typeof getAuditoriumInfo> }) {
     video.addEventListener("ended", restoreIdleScreens);
     video.addEventListener("error", restoreIdleScreens);
 
-    const trailerSrc = getTrailerPath(movie?.localId ?? movieParam, movie?.localTrailerSrc);
 
     let stream: VideoStream | null = null;
     if (trailerSrc) {

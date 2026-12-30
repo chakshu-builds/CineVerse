@@ -107,13 +107,7 @@ export function HomeDiscoverySections({
     query: "",
   });
 
-  const openTrailerForItem = (item: HomeMovieItem) => {
-    const entry = getMovieBySlugOrId(item.id);
-    if (entry && onSelectHeroMovie) {
-      setHistory(recordExploredMovie(item));
-      onSelectHeroMovie(entry);
-    }
-  };
+
 
   const showcaseSectionRef = useRef<HTMLElement | null>(null);
   const showcaseBgRef = useRef<HTMLDivElement | null>(null);
@@ -387,8 +381,8 @@ export function HomeDiscoverySections({
                         className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/82 via-black/32 to-transparent opacity-0 transition-opacity duration-[280ms] ease-out group-hover:opacity-100"
                       />
 
-                      {/* Hover action: Book Tickets if screening, otherwise Watch Trailer if available */}
-                      {canBook ? (
+                      {/* Hover action for bookable screenings */}
+                      {canBook && (
                         <button
                           type="button"
                           onPointerEnter={(event) => {
@@ -404,17 +398,6 @@ export function HomeDiscoverySections({
                           className="cv-focus-ring absolute inset-x-3 bottom-3 z-10 hidden h-10 translate-y-2 cursor-pointer items-center justify-center rounded-[5px] bg-[#650E24] font-sans text-[13px] font-semibold text-[#F4EEE4] opacity-0 transition-all duration-[280ms] ease-out hover:bg-[#851332] group-hover:translate-y-0 group-hover:opacity-100 md:inline-flex"
                         >
                           Book Tickets
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openTrailerForItem(item);
-                          }}
-                          className="cv-focus-ring absolute inset-x-3 bottom-3 z-10 hidden h-9 translate-y-2 cursor-pointer items-center justify-center rounded-[5px] border border-[#C6A36B]/70 bg-[#080808]/85 font-sans text-[12px] font-medium text-[#F4EEE4] opacity-0 transition-all duration-[280ms] ease-out hover:border-[#650E24] hover:bg-[#650E24] group-hover:translate-y-0 group-hover:opacity-100 md:inline-flex"
-                        >
-                          Watch Trailer
                         </button>
                       )}
                     </div>
@@ -452,7 +435,6 @@ export function HomeDiscoverySections({
           variant="portrait"
           ranked
           onSelectItem={handleSelectItem}
-          onWatchTrailer={openTrailerForItem}
           onViewAll={() => openExplore("trending", "")}
         />
       </div>
@@ -464,7 +446,6 @@ export function HomeDiscoverySections({
         items={youMightLikeRow}
         variant="landscape"
         onSelectItem={handleSelectItem}
-        onWatchTrailer={openTrailerForItem}
         onViewAll={() => openExplore("all", "")}
       />
 
@@ -476,7 +457,6 @@ export function HomeDiscoverySections({
         variant="portrait"
         showMetaBelow
         onSelectItem={handleSelectItem}
-        onWatchTrailer={openTrailerForItem}
         onViewAll={() => openExplore("all", "")}
       />
 
@@ -489,7 +469,6 @@ export function HomeDiscoverySections({
           variant="portrait"
           showMetaBelow
           onSelectItem={handleSelectItem}
-          onWatchTrailer={openTrailerForItem}
           onViewAll={() =>
             openExplore(
               "all",

@@ -63,6 +63,8 @@ export function attachVideoStream(
 
   if (/\.mp4(\?|$)/i.test(source)) {
     attachNative();
+    // A prebuffered element can already have a decoded frame before listeners attach.
+    queueMicrotask(loaded);
     return {
       dispose() {
         if (disposed) return;

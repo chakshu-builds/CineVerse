@@ -5,7 +5,7 @@ export function bindNativeTrailer(video: HTMLVideoElement, path: string) {
   let disposed = false;
   if (source) {
     if (isFeaturedTrailerPath(path)) video.crossOrigin = "anonymous";
-    video.src = source;
+    if (video.getAttribute("src") !== source) video.src = source;
   } else {
     queueMicrotask(() => {
       if (!disposed) video.dispatchEvent(new Event("error"));
@@ -15,7 +15,7 @@ export function bindNativeTrailer(video: HTMLVideoElement, path: string) {
   return () => {
     disposed = true;
     video.pause();
-    if (source) {
+    if (source && video.getAttribute("src") === source) {
       video.removeAttribute("src");
       video.load();
     }

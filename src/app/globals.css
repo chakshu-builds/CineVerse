@@ -264,3 +264,41 @@ body:has(.home-viewport)::-webkit-scrollbar {
     animation: ticket-reveal 470ms cubic-bezier(.2, .75, .25, 1) both;
   }
 }
+
+.hero-native-video-king {
+  transform: scale(1.35);
+}
+
+@media (max-width: 1023px), (hover: none) and (orientation: landscape) and (max-height: 540px) {
+  .home-viewport {
+    --hero-media-top: calc(64px + env(safe-area-inset-top));
+    --hero-media-height: min(56.25vw, 56dvh);
+  }
+
+  .home-viewport .hero-native-video,
+  .home-viewport .hero-embed-frame {
+    inset: var(--hero-media-top) 0 auto;
+    height: var(--hero-media-height);
+    object-fit: contain;
+    transform: none;
+  }
+
+  .home-viewport .hero-embed-player {
+    top: 0;
+    left: 50%;
+    width: min(100%, calc(var(--hero-media-height) * 16 / 9));
+    height: 100%;
+    transform: translateX(-50%);
+  }
+
+  .home-viewport .hero-details {
+    padding-top: calc(var(--hero-media-height) + 1rem);
+    background: linear-gradient(180deg, transparent var(--hero-media-height), rgb(8 8 8 / 75%) calc(var(--hero-media-height) + 1.5rem), #080808 100%);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .home-viewport {
+    --hero-media-top: calc(72px + env(safe-area-inset-top));
+  }
+}

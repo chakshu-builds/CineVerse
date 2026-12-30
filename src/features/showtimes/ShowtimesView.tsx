@@ -1,5 +1,7 @@
 "use client";
 
+import { getTrailerPath } from "@/lib/media/trailers";
+import { warmTheatreTrailer } from "@/lib/media/theatreTrailerWarmup";
 import { prefetchHallModel } from "@/features/theatre/loaders/loadHallModel";
 import { loadHallRenderer } from "@/features/theatre/loaders/loadHallRenderer";
 
@@ -511,6 +513,7 @@ export function ShowtimesView({
                             } catch {
                               // Ignore storage errors
                             }
+                            warmTheatreTrailer(getTrailerPath(movie.localId ?? movie.slug, movie.localTrailerSrc));
                             setOpeningShow(show.id);
                             warmTheatre();
                             startTheatreNavigation(() => router.push(href));

@@ -19,7 +19,6 @@ interface MovieCarouselProps {
   ranked?: boolean;
   showMetaBelow?: boolean;
   onSelectItem: (item: HomeMovieItem) => void;
-  onWatchTrailer?: (item: HomeMovieItem) => void;
   onViewAll?: () => void;
   className?: string;
 }
@@ -33,7 +32,6 @@ export function MovieCarousel({
   ranked = false,
   showMetaBelow = false,
   onSelectItem,
-  onWatchTrailer,
   onViewAll,
   className = "",
 }: MovieCarouselProps) {
@@ -341,37 +339,19 @@ export function MovieCarousel({
                           >
                             {subtitle}
                           </motion.p>
-                          <motion.div
-                            initial={{ opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: 6 }}
-                            transition={{ duration: 0.3, delay: 0.2 }}
-                            className="mt-2.5 flex items-center gap-2"
-                          >
-                            <span className="inline-flex h-8 items-center justify-center rounded-[5px] bg-[#650E24] px-3.5 font-sans text-[11px] font-medium text-[#F4EEE4] transition-colors hover:bg-[#7A132D]">
-                              Book Tickets
-                            </span>
-                            {onWatchTrailer && (
-                              <span
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onWatchTrailer(item);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    onWatchTrailer(item);
-                                  }
-                                }}
-                                className="inline-flex h-8 items-center justify-center rounded-[5px] border border-[#C6A36B]/70 bg-[#080808]/80 px-3 font-sans text-[11px] font-medium text-[#F4EEE4] transition-colors hover:border-[#C6A36B] hover:bg-[#141414]"
-                              >
-                                Watch Trailer
+                          {item.availability === "screening" && (
+                            <motion.div
+                              initial={{ opacity: 0, y: 8 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: 6 }}
+                              transition={{ duration: 0.3, delay: 0.2 }}
+                              className="mt-2.5 flex items-center gap-2"
+                            >
+                              <span className="inline-flex h-8 items-center justify-center rounded-[5px] bg-[#650E24] px-3.5 font-sans text-[11px] font-medium text-[#F4EEE4] transition-colors hover:bg-[#7A132D]">
+                                Book Tickets
                               </span>
-                            )}
-                          </motion.div>
+                            </motion.div>
+                          )}
                         </motion.div>
                       )}
                     </AnimatePresence>
